@@ -7,6 +7,8 @@ import {
   isRealTime,
   seriesDates,
   paymentStatus,
+  isUuid,
+  sanitizeSearchQuery,
   type PaymentStatus,
 } from "@/lib/adminBooking";
 import { findAdminBookingClashes, type ClashWarning } from "@/lib/adminBookingClashes";
@@ -207,11 +209,16 @@ export async function GET(request: Request) {
 
   const params = new URL(request.url).searchParams;
   const status = params.get("status");
-  const q = (params.get("q") ?? "").replace(/[,()%]/g, "").trim();
-  const typeId = params.get("typeId");
+  const q = sanitizeSearchQuery(params.get("q") ?? "");
+  const rawTypeId = params.get("typeId");
+  const typeId = rawTypeId && isUuid(rawTypeId) ? rawTypeId : null;
   const source = params.get("source");
   const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
   const nowIso = new Date().toISOString();
+
+  // Pending rows only while their checkout hold is live; an expired hold
+  // is effectively released even if nothing has swept it yet.
+  const liveHold = `status.eq.confirmed,pending_expires_at.gt."${nowIso}"`;
 
   const supabase = getSupabaseClient();
   let query = supabase
@@ -228,11 +235,13 @@ export async function GET(request: Request) {
   } else if (status === "past") {
     query = query
       .in("status", ["confirmed", "pending"])
+      .or(liveHold)
       .lt("end_time", nowIso)
       .order("start_time", { ascending: false });
   } else {
     query = query
       .in("status", ["confirmed", "pending"])
+      .or(liveHold)
       .gte("end_time", nowIso)
       .order("start_time", { ascending: true });
   }
