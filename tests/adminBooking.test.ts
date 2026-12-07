@@ -4,7 +4,8 @@ import {
   parseAdminBookingUpdate,
   seriesDates,
   paymentStatus,
-  pickCoveringInvoice,
+  coveringInvoice,
+  allocateInvoicePayment,
   splitAmountCents,
   isUuid,
   sanitizeSearchQuery,
@@ -141,89 +142,102 @@ describe("seriesDates", () => {
 });
 
 describe("paymentStatus", () => {
+  const none = { amount_paid_cents: null, payment_method: null };
+  const cov = (status: string, viaSeries = false) => ({
+    invoice: { status, hosted_invoice_url: "u" },
+    viaSeries,
+  });
   it("covers cases", () => {
-    expect(paymentStatus({ amount_paid_cents: 15000, payment_method: "cash" }, [])).toEqual({
+    expect(paymentStatus({ amount_paid_cents: 15000, payment_method: "cash" }, null)).toEqual({
       kind: "paid",
       amountCents: 15000,
       method: "cash",
     });
-    const none = { amount_paid_cents: null, payment_method: null };
-    expect(paymentStatus(none, [{ status: "paid", hosted_invoice_url: "u" }])).toEqual({
+    expect(paymentStatus(none, cov("paid"))).toEqual({
       kind: "paid",
       amountCents: null,
       method: "stripe",
     });
-    expect(paymentStatus(none, [{ status: "open", hosted_invoice_url: "u" }])).toEqual({
+    expect(paymentStatus(none, cov("open"))).toEqual({ kind: "invoiced", url: "u" });
+    expect(paymentStatus(none, null)).toEqual({ kind: "free" });
+  });
+  it("marks a series invoice", () => {
+    expect(paymentStatus(none, cov("open", true))).toEqual({
       kind: "invoiced",
       url: "u",
-    });
-    expect(paymentStatus(none, [{ status: "void", hosted_invoice_url: "u" }])).toEqual({
-      kind: "free",
-    });
-    expect(paymentStatus(none, [])).toEqual({ kind: "free" });
-  });
-});
-
-describe("paymentStatus with a series invoice", () => {
-  const none = { amount_paid_cents: null, payment_method: null };
-  it("uses a sibling's open invoice", () => {
-    expect(paymentStatus(none, [], { status: "open", hosted_invoice_url: "s" })).toEqual({
-      kind: "invoiced",
-      url: "s",
       viaSeries: true,
     });
-  });
-  it("uses a sibling's paid invoice", () => {
-    expect(paymentStatus(none, [], { status: "paid", hosted_invoice_url: "s" })).toEqual({
+    expect(paymentStatus(none, cov("paid", true))).toEqual({
       kind: "paid",
       amountCents: null,
       method: "stripe",
       viaSeries: true,
     });
   });
-  it("prefers the booking's own state", () => {
+  it("prefers the booking's recorded payment", () => {
     expect(
-      paymentStatus({ amount_paid_cents: 500, payment_method: "stripe" }, [], {
-        status: "paid",
-        hosted_invoice_url: "s",
-      }),
+      paymentStatus({ amount_paid_cents: 500, payment_method: "stripe" }, cov("paid", true)),
     ).toEqual({ kind: "paid", amountCents: 500, method: "stripe" });
-    expect(
-      paymentStatus(none, [{ status: "open", hosted_invoice_url: "o" }], {
-        status: "paid",
-        hosted_invoice_url: "s",
-      }),
-    ).toEqual({ kind: "invoiced", url: "o" });
   });
 });
 
-describe("pickCoveringInvoice", () => {
-  const b = { id: "b2", start_time: "2026-12-13T17:00:00.000Z" };
-  const inv = (booking_id: string, status: string, linkedStartTime: string) => ({
-    booking_id,
-    status,
-    linkedStartTime,
-  });
+describe("coveringInvoice", () => {
+  const b = { id: "b2" };
+  const inv = (id: string, booking_id: string | null, status: string) => ({ id, booking_id, status });
   it("returns null with nothing live", () => {
-    expect(pickCoveringInvoice(b, [])).toBeNull();
-    expect(pickCoveringInvoice(b, [inv("b2", "void", b.start_time)])).toBeNull();
+    expect(coveringInvoice(b, null, [])).toBeNull();
+    expect(coveringInvoice(b, undefined, undefined)).toBeNull();
+    expect(coveringInvoice(b, inv("i1", "b2", "void"), [inv("i2", "b2", "uncollectible")])).toBeNull();
   });
-  it("prefers the booking's own invoice", () => {
-    const own = inv("b2", "open", b.start_time);
-    const sib = inv("b1", "paid", "2026-12-06T17:00:00.000Z");
-    expect(pickCoveringInvoice(b, [sib, own])).toEqual({ invoice: own, viaSeries: false });
+  it("uses the invoice recorded on the booking (series invoice on a later session)", () => {
+    const series = inv("i1", "b1", "open");
+    expect(coveringInvoice(b, series, [])).toEqual({ invoice: series, viaSeries: true });
   });
-  it("uses an earlier sibling's invoice", () => {
-    const sib = inv("b1", "open", "2026-12-06T17:00:00.000Z");
-    expect(pickCoveringInvoice(b, [sib])).toEqual({ invoice: sib, viaSeries: true });
+  it("does not treat a sibling's invoice as coverage", () => {
+    // A single-session invoice on b1 is not recorded on b2, so b2 is not
+    // covered — coverage is never inferred from the series.
+    expect(coveringInvoice(b, null, [])).toBeNull();
   });
-  it("ignores a later sibling's invoice", () => {
-    expect(pickCoveringInvoice(b, [inv("b3", "open", "2026-12-20T17:00:00.000Z")])).toBeNull();
+  it("falls back to an invoice linked via invoices.booking_id", () => {
+    const legacy = inv("i3", "b2", "open");
+    expect(coveringInvoice(b, null, [legacy])).toEqual({ invoice: legacy, viaSeries: false });
+  });
+  it("accepts an array-shaped embed", () => {
+    const own = inv("i1", "b2", "paid");
+    expect(coveringInvoice(b, [own], null)).toEqual({ invoice: own, viaSeries: false });
   });
   it("prefers paid over open", () => {
-    const open = inv("b1", "open", "2026-12-06T17:00:00.000Z");
-    const paid = inv("b0", "paid", "2026-11-29T17:00:00.000Z");
-    expect(pickCoveringInvoice(b, [open, paid])?.invoice).toBe(paid);
+    const open = inv("i1", "b1", "open");
+    const paid = inv("i2", "b2", "paid");
+    expect(coveringInvoice(b, open, [paid])?.invoice).toBe(paid);
+  });
+  it("does not flag series for an invoice with no linked booking", () => {
+    expect(coveringInvoice(b, inv("i1", null, "open"), [])?.viaSeries).toBe(false);
+  });
+});
+
+describe("allocateInvoicePayment", () => {
+  it("splits across exactly the given bookings, remainder on the earliest", () => {
+    expect(
+      allocateInvoicePayment(
+        [
+          { id: "b3", start_time: "2026-12-20T17:00:00+00:00" },
+          { id: "b1", start_time: "2026-12-06T17:00:00+00:00" },
+          { id: "b2", start_time: "2026-12-13T17:00:00.000Z" },
+        ],
+        10000,
+      ),
+    ).toEqual([
+      { id: "b1", amountCents: 3334 },
+      { id: "b2", amountCents: 3333 },
+      { id: "b3", amountCents: 3333 },
+    ]);
+  });
+  it("handles one or none", () => {
+    expect(allocateInvoicePayment([{ id: "b1", start_time: "2026-12-06T17:00:00Z" }], 500)).toEqual([
+      { id: "b1", amountCents: 500 },
+    ]);
+    expect(allocateInvoicePayment([], 500)).toEqual([]);
   });
 });
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatCents } from "@/lib/format";
+import { SHARED_INVOICE_KEPT_OPEN } from "@/lib/adminBooking";
 import { BUTTON, LINK_BUTTON } from "./shared";
 
 export default function CancelPanel({
@@ -73,7 +74,9 @@ export default function CancelPanel({
         ))}
         {invoiceErrors.map((r, i) => (
           <p key={`${r.id}-${i}`} className="text-xs text-red-700">
-            Couldn&apos;t void the open invoice: {r.error}
+            {r.error === SHARED_INVOICE_KEPT_OPEN
+              ? r.error
+              : `Couldn't void the open invoice: ${r.error}`}
           </p>
         ))}
       </div>

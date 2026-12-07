@@ -7,6 +7,8 @@ import {
   isRealTime,
   seriesDates,
   paymentStatus,
+  coveringInvoice,
+  INVOICE_COVERAGE_SELECT,
   isUuid,
   sanitizeSearchQuery,
   type PaymentStatus,
@@ -202,6 +204,8 @@ type AdminBookingListRow = {
   payment: PaymentStatus;
 };
 
+type CoverageInvoice = { booking_id: string | null; status: string; hosted_invoice_url: string | null };
+
 export async function GET(request: Request) {
   if (!(await requireAdmin())) {
     return Response.json({ error: "Unauthorized." }, { status: 401 });
@@ -224,7 +228,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from("bookings")
     .select(
-      "id, client_name, client_email, start_time, end_time, status, source, series_id, amount_paid_cents, payment_method, appointment_types(name), invoices(status, hosted_invoice_url)",
+      `id, client_name, client_email, start_time, end_time, status, source, series_id, amount_paid_cents, payment_method, appointment_types(name), ${INVOICE_COVERAGE_SELECT}`,
     );
 
   if (status === "canceled") {
@@ -270,7 +274,14 @@ export async function GET(request: Request) {
       source: b.source,
       series_id: b.series_id,
       typeName,
-      payment: paymentStatus(b, (b.invoices as { status: string; hosted_invoice_url: string | null }[]) ?? []),
+      payment: paymentStatus(
+        b,
+        coveringInvoice(
+          b,
+          b.invoice as unknown as CoverageInvoice | null,
+          b.linked_invoices as unknown as CoverageInvoice[] | null,
+        ),
+      ),
     };
   });
 

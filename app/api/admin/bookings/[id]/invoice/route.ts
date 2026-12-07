@@ -1,10 +1,22 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
-import { isRealDate } from "@/lib/adminBooking";
+import { coveringInvoice, INVOICE_COVERAGE_SELECT, isRealDate } from "@/lib/adminBooking";
 import { invoiceAdminBookings } from "@/lib/adminBookingInvoice";
-import { findSeriesInvoice } from "@/lib/adminBookingQuery";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+type CoverageInvoice = { booking_id: string | null; status: string };
+
+// Whether an open or paid invoice already bills exactly this booking.
+function isCovered(b: { id: string; invoice?: unknown; linked_invoices?: unknown }): boolean {
+  return (
+    coveringInvoice(
+      b,
+      b.invoice as CoverageInvoice | CoverageInvoice[] | null,
+      b.linked_invoices as CoverageInvoice[] | null,
+    ) !== null
+  );
+}
 
 function typeNameOf(rel: unknown): string {
   const t = rel as { name: string } | { name: string }[] | null;
@@ -40,7 +52,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const supabase = getSupabaseClient();
   const { data: booking, error } = await supabase
     .from("bookings")
-    .select("*, appointment_types(name, duration_minutes)")
+    .select(`*, appointment_types(name, duration_minutes), ${INVOICE_COVERAGE_SELECT}`)
     .eq("id", id)
     .maybeSingle();
   if (error || !booking) {
@@ -52,20 +64,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (booking.amount_paid_cents) {
     return Response.json({ error: "This booking is already paid." }, { status: 409 });
   }
-  try {
-    if (await findSeriesInvoice(supabase, booking)) {
-      return Response.json({ error: "This booking already has an invoice." }, { status: 409 });
-    }
-  } catch (err) {
-    console.error("admin invoice existing-invoice lookup failed:", err);
-    return Response.json({ error: "Something went wrong." }, { status: 500 });
+  if (isCovered(booking)) {
+    return Response.json({ error: "This booking already has an invoice." }, { status: 409 });
   }
 
   const targets = [booking];
   if (includeSeries === true && booking.series_id) {
     const { data: others, error: seriesError } = await supabase
       .from("bookings")
-      .select("*, appointment_types(name, duration_minutes)")
+      .select(`*, appointment_types(name, duration_minutes), ${INVOICE_COVERAGE_SELECT}`)
       .eq("series_id", booking.series_id)
       .eq("status", "confirmed")
       .gte("start_time", new Date().toISOString())
@@ -74,7 +81,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       console.error("admin invoice series lookup failed:", seriesError);
       return Response.json({ error: "Something went wrong." }, { status: 500 });
     }
-    targets.push(...(others ?? []).filter((b) => !b.amount_paid_cents));
+    // Skip sessions already paid or already billed on their own invoice.
+    targets.push(...(others ?? []).filter((b) => !b.amount_paid_cents && !isCovered(b)));
     targets.sort((a, b) => a.start_time.localeCompare(b.start_time));
   }
 

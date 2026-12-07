@@ -90,11 +90,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
     }
 
-    // A canceled booking's open invoice must not stay payable.
-    for (const error of await voidOpenInvoicesForBooking(supabase, target.id)) {
-      invoiceErrors.push({ id: target.id, error });
-    }
-
     let refundedCents: number | null = null;
     if (refund && target.payment_intent_id) {
       try {
@@ -120,6 +115,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       await broadcastBookingChange({ date: utcIsoToBusinessDate(target.start_time) });
     } catch (err) {
       console.error("Booking broadcast failed:", err);
+    }
+  }
+
+  // A canceled booking's open invoice must not stay payable — unless it
+  // still bills another confirmed session. Runs after every flip above so
+  // an invoice shared by sessions all canceled in this request is voided.
+  for (const canceledId of canceledIds) {
+    for (const error of await voidOpenInvoicesForBooking(supabase, canceledId)) {
+      invoiceErrors.push({ id: canceledId, error });
     }
   }
 

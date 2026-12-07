@@ -2,7 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isRealDate, isRealTime, parseAdminBookingUpdate, timeToMinutes } from "@/lib/adminBooking";
 import { findAdminBookingClashes } from "@/lib/adminBookingClashes";
-import { findSeriesInvoice, loadDayContext } from "@/lib/adminBookingQuery";
+import { findCoveringInvoice, loadDayContext } from "@/lib/adminBookingQuery";
 import { sendBookingRescheduledEmail } from "@/lib/email";
 import { deleteGoogleCalendarEvent, pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
@@ -42,9 +42,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (body.payment) {
     // Recording a payment while an invoice is still payable would let the
     // client pay twice.
-    let covering: Awaited<ReturnType<typeof findSeriesInvoice>>;
+    let covering: Awaited<ReturnType<typeof findCoveringInvoice>>;
     try {
-      covering = await findSeriesInvoice(supabase, booking);
+      covering = await findCoveringInvoice(supabase, booking.id);
     } catch (err) {
       console.error("admin booking invoice lookup failed:", err);
       return Response.json({ error: "Something went wrong." }, { status: 500 });

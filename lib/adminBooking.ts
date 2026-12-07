@@ -212,58 +212,69 @@ export type PaymentStatus =
   | { kind: "invoiced"; url: string | null; viaSeries?: boolean }
   | { kind: "free" };
 
-// `seriesInvoice` is an open/paid invoice linked to another booking in the
-// same series that covers this one (see pickCoveringInvoice) — a repeat
-// series is billed on a single invoice linked to its first booking.
+// PostgREST embeds that load the invoices covering a booking. Two foreign
+// keys join bookings and invoices (bookings.invoice_id → the invoice that
+// billed this exact booking; invoices.booking_id → the first booking an
+// invoice was linked to), so every embed must name its FK or PostgREST
+// rejects it as ambiguous.
+export const INVOICE_COVERAGE_SELECT =
+  "invoice:invoices!bookings_invoice_id_fkey(id, booking_id, status, hosted_invoice_url, stripe_invoice_id), " +
+  "linked_invoices:invoices!invoices_booking_id_fkey(id, booking_id, status, hosted_invoice_url, stripe_invoice_id, created_at)";
+
+export type CoverageCandidate = { status: string; booking_id: string | null };
+
+// The open or paid invoice that covers a booking: the one recorded on the
+// booking itself (bookings.invoice_id — set on every booking an admin
+// invoice billed, including each session of a series), or, for invoices
+// that predate that column or were linked from the general invoices page,
+// one whose invoices.booking_id is this booking. Paid beats open. Coverage
+// is never inferred from a sibling's start_time. `viaSeries` marks an
+// invoice that is linked to a different (first) booking.
+export function coveringInvoice<T extends CoverageCandidate>(
+  booking: { id: string },
+  own: T | T[] | null | undefined,
+  linked: T[] | null | undefined,
+): { invoice: T; viaSeries: boolean } | null {
+  const ownList = Array.isArray(own) ? own : own ? [own] : [];
+  const live = [...ownList, ...(linked ?? [])].filter(
+    (i) => i.status === "open" || i.status === "paid",
+  );
+  const invoice = live.find((i) => i.status === "paid") ?? live[0];
+  if (!invoice) return null;
+  return { invoice, viaSeries: invoice.booking_id !== null && invoice.booking_id !== booking.id };
+}
+
 export function paymentStatus(
   b: { amount_paid_cents: number | null; payment_method: string | null },
-  invoices: { status: string; hosted_invoice_url: string | null }[],
-  seriesInvoice: { status: string; hosted_invoice_url: string | null } | null = null,
+  covering: { invoice: { status: string; hosted_invoice_url: string | null }; viaSeries: boolean } | null,
 ): PaymentStatus {
   if (b.amount_paid_cents !== null && b.amount_paid_cents > 0) {
     return { kind: "paid", amountCents: b.amount_paid_cents, method: b.payment_method };
   }
-  if (invoices.some((i) => i.status === "paid")) {
-    return { kind: "paid", amountCents: null, method: "stripe" };
+  const series = covering?.viaSeries ? { viaSeries: true } : {};
+  if (covering?.invoice.status === "paid") {
+    return { kind: "paid", amountCents: null, method: "stripe", ...series };
   }
-  const open = invoices.find((i) => i.status === "open");
-  if (open) return { kind: "invoiced", url: open.hosted_invoice_url };
-  if (seriesInvoice?.status === "paid") {
-    return { kind: "paid", amountCents: null, method: "stripe", viaSeries: true };
-  }
-  if (seriesInvoice?.status === "open") {
-    return { kind: "invoiced", url: seriesInvoice.hosted_invoice_url, viaSeries: true };
+  if (covering?.invoice.status === "open") {
+    return { kind: "invoiced", url: covering.invoice.hosted_invoice_url, ...series };
   }
   return { kind: "free" };
 }
 
-export type CandidateInvoice = {
-  status: string;
-  booking_id: string;
-  // start_time of the booking the invoice is linked to
-  linkedStartTime: string;
-};
+// Cancel note when a canceled booking's invoice still bills other
+// confirmed sessions and so was left open.
+export const SHARED_INVOICE_KEPT_OPEN =
+  "Invoice still open for the other sessions — adjust it in Stripe if needed.";
 
-// Picks the open or paid invoice that covers a booking: one linked to the
-// booking itself wins; otherwise one linked to an earlier-or-same-time
-// sibling in its series (series invoices are linked to their first booking
-// and cover the sessions after it). Paid beats open within each group.
-export function pickCoveringInvoice<T extends CandidateInvoice>(
-  booking: { id: string; start_time: string },
-  invoices: T[],
-): { invoice: T; viaSeries: boolean } | null {
-  const live = invoices.filter((i) => i.status === "open" || i.status === "paid");
-  const best = (list: T[]) => list.find((i) => i.status === "paid") ?? list[0] ?? null;
-  const own = best(live.filter((i) => i.booking_id === booking.id));
-  if (own) return { invoice: own, viaSeries: false };
-  const sibling = best(
-    live.filter(
-      (i) =>
-        i.booking_id !== booking.id &&
-        Date.parse(i.linkedStartTime) <= Date.parse(booking.start_time),
-    ),
-  );
-  return sibling ? { invoice: sibling, viaSeries: true } : null;
+// Spreads an invoice's paid total across exactly the bookings it billed,
+// ordered by start_time, with any remainder on the first.
+export function allocateInvoicePayment(
+  bookings: { id: string; start_time: string }[],
+  totalCents: number,
+): { id: string; amountCents: number }[] {
+  const ordered = [...bookings].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+  const amounts = splitAmountCents(totalCents, ordered.length);
+  return ordered.map((b, i) => ({ id: b.id, amountCents: amounts[i] }));
 }
 
 // Splits an invoice's paid total across the bookings it covered so the

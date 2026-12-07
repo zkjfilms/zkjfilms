@@ -3,6 +3,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { createInvoice, voidInvoice } from "@/lib/invoices";
 import { sendInvoiceEmail, sendInvoiceSentNotification } from "@/lib/email";
 import { formatTimeRange } from "@/lib/format";
+import { SHARED_INVOICE_KEPT_OPEN } from "@/lib/adminBooking";
 
 // One Stripe invoice covering one or more admin-created bookings (a repeat
 // series gets a single invoice with a line item per session). Shared by the
@@ -52,6 +53,20 @@ export async function invoiceAdminBookings(p: {
       return { ok: false, error: "Invoice created in Stripe but failed to save locally." };
     }
 
+    // Record exactly which bookings this invoice bills — coverage, payment
+    // recording and cancel-voiding all key off bookings.invoice_id.
+    // invoices.booking_id stays the first booking for compatibility.
+    const { error: linkError } = await supabase
+      .from("bookings")
+      .update({ invoice_id: invoice.id })
+      .in(
+        "id",
+        p.bookings.map((b) => b.id),
+      );
+    if (linkError) {
+      console.error(`bookings.invoice_id link failed for invoice ${invoice.id}:`, linkError);
+    }
+
     const { error: lineItemsError } = await supabase.from("invoice_line_items").insert(
       lineItems.map((item, index) => ({
         invoice_id: invoice.id,
@@ -95,24 +110,48 @@ export async function invoiceAdminBookings(p: {
   }
 }
 
-// Voids every open invoice linked to a just-canceled booking (in Stripe,
-// then locally — the invoice.voided webhook writes the same status, so the
-// local write only closes the gap until it arrives). Never throws: the
-// cancellation has already committed, so failures come back as messages
-// for the caller to report.
+// Voids each open invoice covering a just-canceled booking (its own
+// bookings.invoice_id, or a legacy invoices.booking_id link) — in Stripe,
+// then locally (the invoice.voided webhook writes the same status, so the
+// local write only closes the gap until it arrives). An invoice that still
+// bills another confirmed booking is left open and reported instead, so
+// call this only after every booking being canceled in the request has
+// been flipped. Never throws: the cancellation has already committed, so
+// failures come back as messages for the caller to report.
 export async function voidOpenInvoicesForBooking(
   supabase: SupabaseClient,
   bookingId: string,
 ): Promise<string[]> {
   const errors: string[] = [];
   try {
-    const { data: open, error } = await supabase
-      .from("invoices")
-      .select("id, stripe_invoice_id")
-      .eq("booking_id", bookingId)
-      .eq("status", "open");
+    const { data: row, error: rowError } = await supabase
+      .from("bookings")
+      .select("invoice_id")
+      .eq("id", bookingId)
+      .maybeSingle();
+    if (rowError) throw rowError;
+    const ownId = (row?.invoice_id as string | null | undefined) ?? null;
+    let query = supabase.from("invoices").select("id, stripe_invoice_id").eq("status", "open");
+    query = ownId
+      ? query.or(`id.eq.${ownId},booking_id.eq.${bookingId}`)
+      : query.eq("booking_id", bookingId);
+    const { data: open, error } = await query;
     if (error) throw error;
     for (const inv of open ?? []) {
+      const { count, error: countError } = await supabase
+        .from("bookings")
+        .select("id", { count: "exact", head: true })
+        .eq("invoice_id", inv.id)
+        .eq("status", "confirmed");
+      if (countError) {
+        console.error(`Covered-bookings check failed for invoice ${inv.id}:`, countError);
+        errors.push("Couldn't check whether the invoice covers other sessions; it was left open.");
+        continue;
+      }
+      if ((count ?? 0) > 0) {
+        errors.push(SHARED_INVOICE_KEPT_OPEN);
+        continue;
+      }
       try {
         await voidInvoice(inv.stripe_invoice_id);
       } catch (err) {
