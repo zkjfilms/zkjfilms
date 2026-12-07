@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { formatBusinessDate, formatCents } from "@/lib/format";
 
 export type ClientBooking = {
+  id: string;
   typeName: string;
   startTime: string;
   amountPaidCents: number | null;
@@ -19,6 +21,12 @@ export type ClientBookingRow = {
   totalPaidCents: number;
   bookings: ClientBooking[];
 };
+
+function bookAgainHref(client: ClientBookingRow): string {
+  const params = new URLSearchParams({ name: client.name, email: client.email });
+  if (client.phone) params.set("phone", client.phone);
+  return `/admin/bookings/new?${params.toString()}`;
+}
 
 function ClientRow({ client }: { client: ClientBookingRow }) {
   const [expanded, setExpanded] = useState(false);
@@ -36,7 +44,13 @@ function ClientRow({ client }: { client: ClientBookingRow }) {
         <td className="py-3 pr-4 text-muted">{client.bookingCount}</td>
         <td className="whitespace-nowrap py-3 pr-4 text-muted">{formatBusinessDate(client.lastBooking)}</td>
         <td className="py-3 pr-4 text-muted">{formatCents(client.totalPaidCents)}</td>
-        <td className="py-3">
+        <td className="whitespace-nowrap py-3">
+          <Link
+            href={bookAgainHref(client)}
+            className="mr-4 text-xs uppercase tracking-[0.15em] text-accent hover:text-foreground"
+          >
+            Book again
+          </Link>
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
@@ -53,10 +67,15 @@ function ClientRow({ client }: { client: ClientBookingRow }) {
               {client.bookings
                 .slice()
                 .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
-                .map((booking, i) => (
-                  <li key={i}>
-                    {booking.typeName} · {formatBusinessDate(booking.startTime)}
-                    {booking.amountPaidCents ? ` · ${formatCents(booking.amountPaidCents)}` : ""}
+                .map((booking) => (
+                  <li key={booking.id}>
+                    <Link
+                      href={`/admin/bookings/${booking.id}`}
+                      className="hover:text-foreground hover:underline"
+                    >
+                      {booking.typeName} · {formatBusinessDate(booking.startTime)}
+                      {booking.amountPaidCents ? ` · ${formatCents(booking.amountPaidCents)}` : ""}
+                    </Link>
                   </li>
                 ))}
             </ul>

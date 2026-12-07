@@ -7,6 +7,7 @@ export function generateMetadata(): Metadata {
 }
 
 type BookingRow = {
+  id: string;
   client_name: string;
   client_email: string;
   client_phone: string | null;
@@ -25,7 +26,7 @@ export default async function AdminClientsPage() {
   const supabase = getSupabaseClient();
   const { data: bookings, error } = await supabase
     .from("bookings")
-    .select("client_name, client_email, client_phone, start_time, amount_paid_cents, appointment_types(name)")
+    .select("id, client_name, client_email, client_phone, start_time, amount_paid_cents, appointment_types(name)")
     .eq("status", "confirmed")
     .order("start_time", { ascending: false });
 
@@ -36,6 +37,7 @@ export default async function AdminClientsPage() {
   const clientsByEmail = new Map<string, ClientBookingRow>();
   for (const row of (bookings ?? []) as BookingRow[]) {
     const booking = {
+      id: row.id,
       typeName: typeName(row),
       startTime: row.start_time,
       amountPaidCents: row.amount_paid_cents,
