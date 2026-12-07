@@ -120,3 +120,12 @@ export function summarizeAnswers(schema: DocumentSchema, answers: DocumentAnswer
 export function hasUnsignedDocument(rows: { signed: boolean; voided_at: string | null }[]): boolean {
   return rows.some((r) => !r.voided_at && !r.signed);
 }
+
+// A contract is a "schema document" iff it has a usable schema: its
+// snapshotted form_schema, or (only for rows with no snapshot) the registered
+// schema for its template type.
+export function resolveContractSchema(row: { form_schema: unknown; template_type: string | null }): DocumentSchema | null {
+  const s = row.form_schema as Partial<DocumentSchema> | null;
+  if (s && typeof s === "object" && Array.isArray(s.groups)) return s as DocumentSchema;
+  return row.template_type ? getDocumentSchema(row.template_type) : null;
+}

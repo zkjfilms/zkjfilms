@@ -1,5 +1,8 @@
 import { getSupabaseClient } from "@/lib/supabase";
-import { getClientIp } from "@/lib/rateLimit";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { resolveContractSchema, summarizeAnswers, validateSubmission } from "@/lib/documents/schema";
+import { notifyDocumentSigned } from "@/lib/documents/delivery";
+import { utcIsoToBusinessDate } from "@/lib/scheduling";
 
 // Public route — no admin auth here by design, this is what the client
 // hits from the signing link. Integrity instead comes from: the contract
@@ -35,19 +38,11 @@ export async function POST(
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const payload = parsePayload(rawBody);
-  if (!payload) {
-    return Response.json(
-      { error: "Please type your full legal name and confirm agreement." },
-      { status: 400 },
-    );
-  }
-
   const supabase = getSupabaseClient();
 
   const { data: contract, error: lookupError } = await supabase
     .from("contracts")
-    .select("id, signed")
+    .select("id, signed, voided_at, template_type, form_schema")
     .eq("id", id)
     .maybeSingle();
 
@@ -60,10 +55,79 @@ export async function POST(
     return Response.json({ error: "Contract not found." }, { status: 404 });
   }
 
+  if (contract.voided_at) {
+    return Response.json(
+      { error: "This document is no longer active. Please contact the studio." },
+      { status: 409 },
+    );
+  }
+
   if (contract.signed) {
     return Response.json(
       { error: "This contract has already been signed." },
       { status: 409 },
+    );
+  }
+
+  const schema = resolveContractSchema(contract);
+  if (schema) {
+    const ip = getClientIp(request);
+    const { allowed } = await checkRateLimit({ ip, endpoint: "sign", maxHits: 10, windowMinutes: 10 });
+    if (!allowed) {
+      return Response.json({ error: "Too many requests. Please try again shortly." }, { status: 429 });
+    }
+
+    const today = utcIsoToBusinessDate(new Date().toISOString());
+    const result = validateSubmission(rawBody, schema, today);
+    if (!result.ok) {
+      return Response.json({ error: result.error }, { status: 400 });
+    }
+    const v = result.value;
+    const signedAt = new Date().toISOString();
+    const { data: row, error: signError } = await supabase
+      .from("contracts")
+      .update({
+        signed: true,
+        signed_at: signedAt,
+        signer_name: v.printedName,
+        signer_ip: ip,
+        signer_user_agent: (request.headers.get("user-agent") ?? "").slice(0, 400),
+        form_data: { answers: v.answers, printedName: v.printedName, dob: v.dob, email: v.email },
+        signature_png: v.signaturePng,
+      })
+      // Guard against double-submits and signing a voided row.
+      .eq("id", id)
+      .eq("signed", false)
+      .is("voided_at", null)
+      .select("id")
+      .maybeSingle();
+
+    if (signError) {
+      console.error("Failed to record signature:", signError);
+      return Response.json({ error: "Failed to record signature." }, { status: 500 });
+    }
+    if (!row) {
+      return Response.json(
+        { error: "This document has already been signed or is no longer active." },
+        { status: 409 },
+      );
+    }
+
+    await notifyDocumentSigned(id);
+
+    return Response.json({
+      ok: true,
+      signedAt,
+      signerName: v.printedName,
+      summary: summarizeAnswers(schema, v.answers),
+    });
+  }
+
+  const payload = parsePayload(rawBody);
+  if (!payload) {
+    return Response.json(
+      { error: "Please type your full legal name and confirm agreement." },
+      { status: 400 },
     );
   }
 
