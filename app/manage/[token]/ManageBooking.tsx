@@ -46,7 +46,7 @@ export default function ManageBooking({
   studioAddress: string;
   prepText?: string | null;
   arrivalText?: string | null;
-  release?: { signUrl: string; signed: boolean } | null;
+  release?: { signUrl: string; signed: boolean; label: string } | null;
 }) {
   const typeName = booking.appointment_types?.name ?? "Session";
   const googleCalendarUrl = `https://calendar.google.com/calendar/render?${new URLSearchParams({
@@ -213,7 +213,7 @@ export default function ManageBooking({
 
         {release && (
           <div className="border border-border p-6">
-            <p className="text-xs uppercase tracking-[0.3em] text-muted">Model release</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-muted">{release.label}</p>
             {release.signed ? (
               <p className="mt-2 text-sm text-foreground">Signed — you&rsquo;re all set. Thank you!</p>
             ) : (

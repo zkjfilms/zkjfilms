@@ -72,7 +72,9 @@ export default async function ClientProfilePage({ params }: { params: Promise<{ 
   const bookingsQuery = supabase.from("bookings").select(columns).order("start_time", { ascending: false });
   const { data: bookingData, error: bookingsError } = email
     ? await bookingsQuery.ilike("client_email", ilikeExact(email))
-    : await bookingsQuery.is("client_email", null).ilike("client_name", ilikeExact(anchor.client_name));
+    : await bookingsQuery
+        .or("client_email.is.null,client_email.eq.")
+        .ilike("client_name", ilikeExact(anchor.client_name));
   if (bookingsError) console.error("Client profile bookings failed:", bookingsError);
   const bookings = ((bookingData ?? [anchor]) as BookingRow[]).filter((b) => b.status !== "pending");
   const bookingIds = bookings.map((b) => b.id);
@@ -130,9 +132,6 @@ export default async function ClientProfilePage({ params }: { params: Promise<{ 
   const latest = bookings[0] ?? anchor;
   const phone = bookings.find((b) => b.client_phone)?.client_phone ?? null;
 
-  const bookAgain = new URLSearchParams({ name: latest.client_name });
-  if (email) bookAgain.set("email", email);
-  if (phone) bookAgain.set("phone", phone);
 
   return (
     <div className="mx-auto w-full max-w-4xl px-6 py-12 sm:px-10">
@@ -157,7 +156,7 @@ export default async function ClientProfilePage({ params }: { params: Promise<{ 
           </p>
         </div>
         <Link
-          href={`/admin/bookings/new?${bookAgain.toString()}`}
+          href={`/admin/bookings/new?from=${latest.id}`}
           className="border border-foreground px-5 py-2 text-xs uppercase tracking-[0.2em] text-foreground transition-colors hover:bg-foreground hover:text-background"
         >
           Book again

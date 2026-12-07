@@ -29,15 +29,20 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
     return Response.json({ error: "This booking is too close to cancel online — please contact us directly." }, { status: 403 });
   }
 
-  const { error: updateError } = await supabase
+  const { data: flipped, error: updateError } = await supabase
     .from("bookings")
     .update({ status: "canceled", canceled_at: new Date().toISOString() })
     .eq("id", booking.id)
-    .eq("status", "confirmed");
+    .eq("status", "confirmed")
+    .select("id")
+    .maybeSingle();
   if (updateError) {
     console.error("Cancellation update failed:", updateError);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
+  // A second request (two tabs, a retry) lost the race: the first one is
+  // already refunding and emailing, so do nothing more.
+  if (!flipped) return Response.json({ ok: true });
 
   if (booking.google_event_id) {
     try {
@@ -67,12 +72,14 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   // consumed regardless of what happens to the purchase afterward), not an
   // oversight — confirmed with the business owner.
   let refundedCents: number | null = null;
+  let refundFailed = false;
   if (booking.payment_intent_id) {
     try {
       const stripe = getStripeClient();
       const refund = await stripe.refunds.create({ payment_intent: booking.payment_intent_id });
       refundedCents = refund.amount ?? null;
     } catch (err) {
+      refundFailed = true;
       // Cancellation always succeeds even if the refund call fails —
       // same non-negotiable rule as the previous booking system. Flagged
       // for manual follow-up via the admin day view, which shows every
@@ -89,7 +96,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   } catch (err) {
     console.error("Client cancel confirmation failed:", err);
   }
-  await notifyOwner({ kind: "canceled", booking, refundedCents });
+  await notifyOwner({ kind: "canceled", booking, refundedCents, refundFailed });
 
   await broadcastBookingChange({ date: utcIsoToBusinessDate(booking.start_time) });
 

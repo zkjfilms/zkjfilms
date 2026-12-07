@@ -34,8 +34,20 @@ export default async function NewAdminBookingPage({
 
   // "Book" from Admin → Leads passes the lead's id (not their details) so
   // no personal data sits in the address bar or history.
-  let lead: { name: string; email: string } | null = null;
+  let lead: { name: string; email: string; phone?: string | null } | null = null;
   const leadId = first(sp.lead);
+  // "Book again" passes one of the client's booking ids (?from=) instead
+  // of their details, for the same reason.
+  const fromId = first(sp.from);
+  if (/^[0-9a-f-]{36}$/i.test(fromId)) {
+    const { data, error: fromError } = await supabase
+      .from("bookings")
+      .select("client_name, client_email, client_phone")
+      .eq("id", fromId)
+      .maybeSingle();
+    if (fromError) console.error("Book-again lookup failed:", fromError);
+    if (data) lead = { name: data.client_name, email: data.client_email ?? "", phone: data.client_phone };
+  }
   if (/^[0-9a-f-]{36}$/i.test(leadId)) {
     const { data, error: leadError } = await supabase
       .from("leads")
@@ -64,7 +76,7 @@ export default async function NewAdminBookingPage({
           type: first(sp.type),
           name: first(sp.name) || lead?.name || "",
           email: first(sp.email) || lead?.email || "",
-          phone: first(sp.phone),
+          phone: first(sp.phone) || lead?.phone || "",
         }}
       />
     </div>

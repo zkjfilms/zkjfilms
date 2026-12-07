@@ -6,10 +6,10 @@ import { formatBusinessDate, formatCents, formatTimeRange } from "@/lib/format";
 import type { ClientRollup, ClientSession } from "@/lib/clientRollup";
 
 function bookAgainHref(client: ClientRollup): string {
-  const params = new URLSearchParams({ name: client.name });
-  if (client.email) params.set("email", client.email);
-  if (client.phone) params.set("phone", client.phone);
-  return `/admin/bookings/new?${params.toString()}`;
+  // By booking id, so no personal details land in the URL or history.
+  const anchor = client.lastSession ?? client.nextSession;
+  if (anchor) return `/admin/bookings/new?from=${anchor.id}`;
+  return "/admin/bookings/new";
 }
 
 function SessionLink({ session, withTime }: { session: ClientSession; withTime?: boolean }) {

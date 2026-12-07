@@ -61,7 +61,14 @@ export default function BookingCalendar({
           setStatus("error");
           return;
         }
-        if (data.openDates.length === 0 && autoAdvance >= 0 && autoAdvance < 6) {
+        // Nothing open for 6 months: settle back on the current month.
+        if (data.openDates.length === 0 && autoAdvance >= 6) {
+          setAutoAdvance(-1);
+          setViewYear(today.getFullYear());
+          setViewMonth(today.getMonth() + 1);
+          return;
+        }
+        if (data.openDates.length === 0 && autoAdvance >= 0) {
           setAutoAdvance((n) => n + 1);
           if (viewMonth === 12) {
             setViewYear((y) => y + 1);
@@ -76,6 +83,13 @@ export default function BookingCalendar({
           const first = [...data.openDates].sort()[0];
           if (first) setSoonest(first);
         }
+        // A live update can take the "Next opening" date; move the shortcut
+        // to the next open day that month, or drop it.
+        setSoonest((prev) =>
+          prev && prev.startsWith(monthKey) && !data.openDates!.includes(prev)
+            ? ([...data.openDates!].sort().find((d) => d > prev) ?? null)
+            : prev,
+        );
         setOpenDates(new Set(data.openDates));
         setStatus("ready");
       } catch {
@@ -134,6 +148,8 @@ export default function BookingCalendar({
     ...Array.from({ length: totalDays }, (_, i) => i + 1),
   ];
 
+  // Parsed as local noon on purpose (no timeZone): the string is already a
+  // studio-calendar date, and noon keeps it the same day in any zone.
   const soonestLabel = soonest
     ? new Date(`${soonest}T12:00:00`).toLocaleDateString("en-US", {
         weekday: "short",

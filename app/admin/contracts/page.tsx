@@ -8,7 +8,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
-  return { title: "Admin — Dashboard" };
+  return { title: "Admin — Contracts" };
 }
 
 type ContractRow = {
@@ -60,7 +60,7 @@ export default async function AdminDashboardPage({
             Admin
           </p>
           <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">
-            Dashboard
+            Contracts
           </h1>
         </div>
         <Link

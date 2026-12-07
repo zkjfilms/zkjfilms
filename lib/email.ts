@@ -687,6 +687,7 @@ export type OwnerBookingNotice = {
   previousStart?: string; // reschedules: the old start time
   previousEnd?: string;
   refundedCents?: number | null; // cancels
+  refundFailed?: boolean; // cancels: Stripe refund threw, needs manual refund
 };
 
 // Plain email to the studio inbox whenever a client books, reschedules or
@@ -715,7 +716,14 @@ export async function sendOwnerBookingNotice(
     lines.push(["Paid", formatCents(booking.amount_paid_cents)]);
   }
   if (kind === "canceled") {
-    lines.push(["Refund", notice.refundedCents ? formatCents(notice.refundedCents) : "None"]);
+    lines.push([
+      "Refund",
+      notice.refundFailed
+        ? "REFUND FAILED — issue it manually in Stripe"
+        : notice.refundedCents
+          ? formatCents(notice.refundedCents)
+          : "None (nothing was paid online)",
+    ]);
   }
   if (booking.notes) lines.push(["Notes", booking.notes]);
   const adminUrl = `${SITE_URL}/admin/bookings/${booking.id}`;

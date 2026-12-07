@@ -56,6 +56,7 @@ export default function NewContractForm({
   const [error, setError] = useState("");
   const [created, setCreated] = useState<Contract | null>(null);
   const [copied, setCopied] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
 
   function handleChange(
     e: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
@@ -80,7 +81,7 @@ export default function NewContractForm({
         body: JSON.stringify(form),
       });
 
-      const data: { error?: string; contract?: Contract } =
+      const data: { error?: string; contract?: Contract; note?: string | null } =
         await response.json();
 
       if (!response.ok || !data.contract) {
@@ -90,6 +91,7 @@ export default function NewContractForm({
       }
 
       setCreated(data.contract);
+      setNote(data.note ?? null);
       setStatus("created");
     } catch {
       setError("Something went wrong. Please try again.");
@@ -108,6 +110,7 @@ export default function NewContractForm({
         <p className="mt-2 text-sm text-muted">
           Share this link with {created.client_name} to sign:
         </p>
+        {note && <p className="mt-2 text-xs text-muted">{note}</p>}
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <a
