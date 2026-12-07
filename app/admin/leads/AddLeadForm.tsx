@@ -2,13 +2,12 @@
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { SESSION_TYPES } from "@/lib/leads";
 
 type Status = "idle" | "loading" | "error";
 
 const EMPTY_FORM = { name: "", email: "", sessionType: "", message: "" };
 
-export default function AddLeadForm() {
+export default function AddLeadForm({ sessionTypes }: { sessionTypes: string[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
@@ -123,7 +122,7 @@ export default function AddLeadForm() {
           <option value="" disabled>
             Select one
           </option>
-          {SESSION_TYPES.map((type) => (
+          {sessionTypes.map((type) => (
             <option key={type} value={type}>
               {type}
             </option>

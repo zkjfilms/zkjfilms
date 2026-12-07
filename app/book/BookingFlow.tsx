@@ -27,7 +27,11 @@ function formatDateLong(date: string): string {
   });
 }
 
-export default function BookingFlow() {
+export default function BookingFlow({
+  initialTypes = null,
+}: {
+  initialTypes?: AppointmentType[] | null;
+}) {
   const [step, setStep] = useState<Step>("type");
   const [appointmentType, setAppointmentType] =
     useState<AppointmentType | null>(null);
@@ -89,7 +93,7 @@ export default function BookingFlow() {
       )}
 
       {step === "type" && (
-        <AppointmentTypePicker onSelect={handleSelectType} />
+        <AppointmentTypePicker initialTypes={initialTypes} onSelect={handleSelectType} />
       )}
 
       {date && (step === "slot" || step === "form") && (

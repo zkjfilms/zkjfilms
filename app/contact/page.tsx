@@ -3,6 +3,7 @@ import Link from "next/link";
 import JsonLd from "@/components/JsonLd";
 import { breadcrumbJsonLd } from "@/lib/jsonLd";
 import ContactForm from "./ContactForm";
+import { getSessionTypeOptions } from "@/lib/sessionTypeOptions";
 import { pageMetadata, BUSINESS } from "@/lib/seo";
 import { OUTLINE_BUTTON } from "@/components/buttonStyles";
 
@@ -10,7 +11,12 @@ export function generateMetadata(): Metadata {
   return pageMetadata("contact");
 }
 
-export default function ContactPage() {
+// Session choices come from the live appointment types; refreshed every
+// 5 minutes like /book.
+export const revalidate = 300;
+
+export default async function ContactPage() {
+  const sessionTypes = await getSessionTypeOptions();
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-20 sm:px-10">
       <JsonLd data={breadcrumbJsonLd("contact")} />
@@ -47,7 +53,7 @@ export default function ContactPage() {
         </Link>
       </section>
 
-      <ContactForm />
+      <ContactForm sessionTypes={sessionTypes} />
 
       <p className="mt-12 text-center text-sm leading-relaxed text-muted">
         Based in Columbia, Missouri, working throughout Mid-Missouri. Studio

@@ -30,6 +30,7 @@ type CreatePayload = {
   isPublic: boolean;
   color: string;
   bookingDocument: string | null;
+  description: string | null;
 };
 
 function parseCreatePayload(body: unknown): CreatePayload | null {
@@ -57,6 +58,10 @@ function parseCreatePayload(body: unknown): CreatePayload | null {
   if (bookingDocument !== null && (typeof bookingDocument !== "string" || !getDocumentSchema(bookingDocument))) {
     return null;
   }
+  const description = b.description ?? null;
+  if (description !== null && (typeof description !== "string" || description.length > 400)) {
+    return null;
+  }
   return {
     name: b.name.trim(),
     durationMinutes: b.durationMinutes,
@@ -68,6 +73,7 @@ function parseCreatePayload(body: unknown): CreatePayload | null {
     isPublic: b.isPublic,
     color: b.color,
     bookingDocument,
+    description: typeof description === "string" ? description.trim() || null : null,
   };
 }
 
@@ -102,6 +108,7 @@ export async function POST(request: Request) {
       is_public: payload.isPublic,
       color: payload.color,
       booking_document: payload.bookingDocument,
+      description: payload.description,
       sort_order: nextSortOrder,
     })
     .select()

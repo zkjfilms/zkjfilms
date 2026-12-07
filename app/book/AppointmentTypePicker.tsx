@@ -12,6 +12,7 @@ export type AppointmentType = {
   price_cents: number;
   requires_payment: boolean;
   color: string;
+  description?: string | null;
 };
 
 type Status = "loading" | "ready" | "error";
@@ -43,22 +44,46 @@ function findPreselectedType(types: AppointmentType[]): AppointmentType | null {
 }
 
 export default function AppointmentTypePicker({
+  initialTypes = null,
   onSelect,
 }: {
+  initialTypes?: AppointmentType[] | null;
   onSelect: (appointmentType: AppointmentType) => void;
 }) {
-  const [status, setStatus] = useState<Status>("loading");
+  // Public types arrive with the page; only a private link (?id=) or a
+  // failed server load needs the client-side fetch below.
+  const [status, setStatus] = useState<Status>(initialTypes ? "ready" : "loading");
   const [appointmentTypes, setAppointmentTypes] = useState<AppointmentType[]>(
-    [],
+    initialTypes ?? [],
   );
 
   useEffect(() => {
     let cancelled = false;
 
+    function applyPreselect(types: AppointmentType[]) {
+      // Preselect once per page visit: "Change" remounts this picker, and
+      // reselecting here would trap the visitor on the same session. ?id=
+      // stays in the URL (rather than being stripped like ?type=) so a
+      // private type stays in the list after "Change".
+      const alreadyHandled = preselectHandledFor === window.location.search;
+      const preselected = alreadyHandled ? null : findPreselectedType(types);
+      if (preselected) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("type");
+        window.history.replaceState(null, "", url);
+        onSelect(preselected);
+      }
+      preselectHandledFor = window.location.search;
+    }
+
     async function load() {
+      const id = new URLSearchParams(window.location.search).get("id");
+      if (initialTypes && !id) {
+        applyPreselect(initialTypes);
+        return;
+      }
       setStatus("loading");
       try {
-        const id = new URLSearchParams(window.location.search).get("id");
         const response = await fetch(
           id
             ? `/api/availability/appointment-types?id=${encodeURIComponent(id)}`
@@ -73,19 +98,7 @@ export default function AppointmentTypePicker({
         }
         setAppointmentTypes(data.appointmentTypes);
         setStatus("ready");
-        // Preselect once per page visit: "Change" remounts this picker, and
-        // reselecting here would trap the visitor on the same session. ?id=
-        // stays in the URL (rather than being stripped like ?type=) so a
-        // private type stays in the list after "Change".
-        const alreadyHandled = preselectHandledFor === window.location.search;
-        const preselected = alreadyHandled ? null : findPreselectedType(data.appointmentTypes);
-        if (preselected) {
-          const url = new URL(window.location.href);
-          url.searchParams.delete("type");
-          window.history.replaceState(null, "", url);
-          onSelect(preselected);
-        }
-        preselectHandledFor = window.location.search;
+        applyPreselect(data.appointmentTypes);
       } catch {
         if (!cancelled) setStatus("error");
       }
@@ -153,6 +166,11 @@ export default function AppointmentTypePicker({
                 ? ` · ${formatPrice(appointmentType.price_cents)}`
                 : ""}
             </span>
+            {appointmentType.description && (
+              <span className="mt-2 block text-sm leading-relaxed text-muted">
+                {appointmentType.description}
+              </span>
+            )}
           </span>
         </button>
       ))}

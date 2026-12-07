@@ -924,3 +924,11 @@ alter table galleries add column if not exists booking_id uuid references bookin
 create index if not exists galleries_booking_id_idx on galleries (booking_id);
 
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Session descriptions (2026-12-07): optional "what's included" line per
+-- appointment type, shown on /book. Re-runnable.
+-- ---------------------------------------------------------------------------
+alter table appointment_types add column if not exists description text;
+
+notify pgrst, 'reload schema';

@@ -49,6 +49,7 @@ export type AppointmentTypeRow = {
   price_cents: number;
   requires_payment: boolean;
   color: string;
+  description?: string | null;
 };
 
 // Active types for client-facing lists (/book, homepage prices, FAQ):
@@ -62,7 +63,7 @@ export async function fetchActiveAppointmentTypes(
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("appointment_types")
-    .select("id, name, duration_minutes, buffer_before_minutes, buffer_after_minutes, price_cents, requires_payment, color, is_public")
+    .select("id, name, duration_minutes, buffer_before_minutes, buffer_after_minutes, price_cents, requires_payment, color, is_public, description")
     .eq("active", true)
     .order("sort_order", { ascending: true });
   if (error) throw error;

@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { SESSION_TYPES } from "@/lib/leads";
 import TurnstileWidget, {
   type TurnstileWidgetHandle,
 } from "@/components/TurnstileWidget";
@@ -45,7 +44,7 @@ function validate(values: FormValues): FormErrors {
   return errors;
 }
 
-export default function ContactForm() {
+export default function ContactForm({ sessionTypes }: { sessionTypes: string[] }) {
   const [status, setStatus] = useState<Status>("idle");
   const [errors, setErrors] = useState<FormErrors>({});
   const [form, setForm] = useState<FormValues>({
@@ -189,7 +188,7 @@ export default function ContactForm() {
           <option value="" disabled>
             Select one
           </option>
-          {SESSION_TYPES.map((type) => (
+          {sessionTypes.map((type) => (
             <option key={type} value={type}>
               {type}
             </option>

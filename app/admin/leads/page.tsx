@@ -5,6 +5,7 @@ import { formatBusinessDate, formatDate } from "@/lib/format";
 import type { LeadStatus } from "@/lib/leads";
 import LeadActions from "./LeadActions";
 import AddLeadForm from "./AddLeadForm";
+import { getSessionTypeOptions } from "@/lib/sessionTypeOptions";
 import LeadRelease, { type LeadReleaseStatus } from "./LeadRelease";
 import { requireAdmin } from "@/lib/adminAccess";
 import { SITE_URL } from "@/lib/seo";
@@ -102,7 +103,7 @@ export default async function AdminLeadsPage() {
         </h1>
       </div>
 
-      <AddLeadForm />
+      <AddLeadForm sessionTypes={await getSessionTypeOptions()} />
 
       {!leads || leads.length === 0 ? (
         <p className="text-muted">

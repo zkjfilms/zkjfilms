@@ -13,6 +13,7 @@ type UpdatePayload = Partial<{
   isPublic: boolean;
   color: string;
   bookingDocument: string | null;
+  description: string | null;
   active: boolean;
   sortOrder: number;
 }>;
@@ -48,6 +49,12 @@ export async function PATCH(
       return Response.json({ error: "Invalid document type." }, { status: 400 });
     }
     update.booking_document = body.bookingDocument;
+  }
+  if (body.description !== undefined) {
+    if (body.description !== null && (typeof body.description !== "string" || body.description.length > 400)) {
+      return Response.json({ error: "Description is too long." }, { status: 400 });
+    }
+    update.description = body.description?.trim() || null;
   }
   if (body.active !== undefined) update.active = body.active;
   if (body.sortOrder !== undefined) update.sort_order = body.sortOrder;
