@@ -121,11 +121,11 @@ export function hasUnsignedDocument(rows: { signed: boolean; voided_at: string |
   return rows.some((r) => !r.voided_at && !r.signed);
 }
 
-// A contract is a "schema document" iff it has a usable schema: its
-// snapshotted form_schema, or (only for rows with no snapshot) the registered
-// schema for its template type.
-export function resolveContractSchema(row: { form_schema: unknown; template_type: string | null }): DocumentSchema | null {
+// A contract is a "schema document" iff it carries a snapshotted form_schema.
+// Rows with a null snapshot (e.g. pre-existing model_release contracts with
+// plain text and no field markers) stay on the legacy typed-name flow, so
+// signing never falls back to the registry.
+export function snapshotSchema(row: { form_schema: unknown }): DocumentSchema | null {
   const s = row.form_schema as Partial<DocumentSchema> | null;
-  if (s && typeof s === "object" && Array.isArray(s.groups)) return s as DocumentSchema;
-  return row.template_type ? getDocumentSchema(row.template_type) : null;
+  return s && typeof s === "object" && Array.isArray(s.groups) ? (s as DocumentSchema) : null;
 }

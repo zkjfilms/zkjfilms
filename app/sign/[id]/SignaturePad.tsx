@@ -7,6 +7,13 @@ type Point = { x: number; y: number };
 const HEIGHT = 176; // CSS px
 const MAX_EXPORT_W = 600;
 const MAX_EXPORT_H = 200;
+const MIN_PATH_PX = 40; // a tap or tiny scribble is not a signature
+
+function pathLength(strokes: Point[][]): number {
+  let total = 0;
+  for (const st of strokes) for (let i = 1; i < st.length; i++) total += Math.hypot(st[i].x - st[i - 1].x, st[i].y - st[i - 1].y);
+  return total;
+}
 
 function drawStrokes(ctx: CanvasRenderingContext2D, strokes: Point[][], scale: number, lineWidth: number) {
   ctx.lineCap = "round";
@@ -33,6 +40,7 @@ export default function SignaturePad({ onChange }: { onChange: (dataUrl: string 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokes = useRef<Point[][]>([]);
   const drawing = useRef(false);
+  const activePointer = useRef<number | null>(null);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -74,7 +82,7 @@ export default function SignaturePad({ onChange }: { onChange: (dataUrl: string 
 
   function exportPng(): string | null {
     const canvas = canvasRef.current;
-    if (!canvas || strokes.current.length === 0) return null;
+    if (!canvas || pathLength(strokes.current) < MIN_PATH_PX) return null;
     const w = canvas.clientWidth;
     const scale = Math.min(2, MAX_EXPORT_W / w, MAX_EXPORT_H / HEIGHT);
     const off = document.createElement("canvas");
@@ -88,28 +96,32 @@ export default function SignaturePad({ onChange }: { onChange: (dataUrl: string 
 
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (activePointer.current !== null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    activePointer.current = e.pointerId;
     drawing.current = true;
     strokes.current.push([pointFor(e)]);
     redraw();
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!drawing.current) return;
+    if (!drawing.current || e.pointerId !== activePointer.current) return;
     const current = strokes.current[strokes.current.length - 1];
     current.push(pointFor(e));
     redraw();
   }
 
-  function endStroke() {
-    if (!drawing.current) return;
+  function endStroke(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!drawing.current || e.pointerId !== activePointer.current) return;
     drawing.current = false;
+    activePointer.current = null;
     onChangeRef.current(exportPng());
   }
 
   function clear() {
     strokes.current = [];
     drawing.current = false;
+    activePointer.current = null;
     redraw();
     onChangeRef.current(null);
   }

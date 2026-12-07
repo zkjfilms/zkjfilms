@@ -128,3 +128,18 @@ describe("hasUnsignedDocument", () => {
     ).toBe(true);
   });
 });
+
+import { snapshotSchema } from "@/lib/documents/schema";
+import { MODEL_RELEASE_SCHEMA as MR_SNAPSHOT } from "@/lib/documents/modelRelease";
+
+describe("snapshotSchema", () => {
+  it("null form_schema is legacy even for a registered template type", () => {
+    expect(snapshotSchema({ form_schema: null })).toBeNull();
+  });
+  it("uses the snapshot when present", () => {
+    expect(snapshotSchema({ form_schema: MR_SNAPSHOT })).toEqual(MR_SNAPSHOT);
+  });
+  it("rejects malformed snapshots", () => {
+    expect(snapshotSchema({ form_schema: {} })).toBeNull();
+  });
+});

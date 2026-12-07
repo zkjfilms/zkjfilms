@@ -1,6 +1,6 @@
 import { getSupabaseClient } from "@/lib/supabase";
-import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
-import { resolveContractSchema, summarizeAnswers, validateSubmission } from "@/lib/documents/schema";
+import { peekRateLimit, recordRateLimitHit, getClientIp } from "@/lib/rateLimit";
+import { snapshotSchema, summarizeAnswers, validateSubmission } from "@/lib/documents/schema";
 import { notifyDocumentSigned } from "@/lib/documents/delivery";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
 
@@ -31,6 +31,18 @@ export async function POST(
 ) {
   const { id } = await params;
 
+  // Throttle every POST by IP, but only failed attempts consume budget so
+  // several people signing on the same wifi aren't locked out.
+  const ip = getClientIp(request);
+  const limit = { ip, endpoint: "sign", maxHits: 20, windowMinutes: 10 };
+  if (!(await peekRateLimit(limit)).allowed) {
+    return Response.json({ error: "Too many requests. Please try again shortly." }, { status: 429 });
+  }
+  const fail = async (body: { error: string }, status: number) => {
+    await recordRateLimitHit({ ip, endpoint: "sign" });
+    return Response.json(body, { status });
+  };
+
   let rawBody: unknown;
   try {
     rawBody = await request.json();
@@ -52,35 +64,23 @@ export async function POST(
   }
 
   if (!contract) {
-    return Response.json({ error: "Contract not found." }, { status: 404 });
+    return fail({ error: "Contract not found." }, 404);
   }
 
   if (contract.voided_at) {
-    return Response.json(
-      { error: "This document is no longer active. Please contact the studio." },
-      { status: 409 },
-    );
+    return fail({ error: "This document is no longer active. Please contact the studio." }, 409);
   }
 
   if (contract.signed) {
-    return Response.json(
-      { error: "This contract has already been signed." },
-      { status: 409 },
-    );
+    return fail({ error: "This contract has already been signed." }, 409);
   }
 
-  const schema = resolveContractSchema(contract);
+  const schema = snapshotSchema(contract);
   if (schema) {
-    const ip = getClientIp(request);
-    const { allowed } = await checkRateLimit({ ip, endpoint: "sign", maxHits: 10, windowMinutes: 10 });
-    if (!allowed) {
-      return Response.json({ error: "Too many requests. Please try again shortly." }, { status: 429 });
-    }
-
     const today = utcIsoToBusinessDate(new Date().toISOString());
     const result = validateSubmission(rawBody, schema, today);
     if (!result.ok) {
-      return Response.json({ error: result.error }, { status: 400 });
+      return fail({ error: result.error }, 400);
     }
     const v = result.value;
     const signedAt = new Date().toISOString();
@@ -107,10 +107,7 @@ export async function POST(
       return Response.json({ error: "Failed to record signature." }, { status: 500 });
     }
     if (!row) {
-      return Response.json(
-        { error: "This document has already been signed or is no longer active." },
-        { status: 409 },
-      );
+      return fail({ error: "This document has already been signed or is no longer active." }, 409);
     }
 
     await notifyDocumentSigned(id);
@@ -125,10 +122,7 @@ export async function POST(
 
   const payload = parsePayload(rawBody);
   if (!payload) {
-    return Response.json(
-      { error: "Please type your full legal name and confirm agreement." },
-      { status: 400 },
-    );
+    return fail({ error: "Please type your full legal name and confirm agreement." }, 400);
   }
 
   const { data: updated, error: updateError } = await supabase

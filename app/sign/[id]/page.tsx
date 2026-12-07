@@ -3,7 +3,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import SignatureForm from "./SignatureForm";
 import SignedView from "./SignedView";
 import DocumentForm from "./DocumentForm";
-import { resolveContractSchema, summarizeAnswers, type DocumentAnswers } from "@/lib/documents/schema";
+import { snapshotSchema, summarizeAnswers, type DocumentAnswers } from "@/lib/documents/schema";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
 
 // Signing links are private — never indexed, disallowed in robots.ts too.
@@ -72,7 +72,7 @@ export default async function SignPage({
     return <ContractNotFound />;
   }
 
-  const schema = resolveContractSchema(contract);
+  const schema = snapshotSchema(contract);
 
   if (contract.voided_at) {
     return <ContractVoided />;
