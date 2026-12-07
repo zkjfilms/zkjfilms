@@ -730,3 +730,128 @@ alter table bookings drop constraint if exists bookings_client_email_source_chec
 alter table bookings add constraint bookings_client_email_source_check
   check (client_email is not null or source = 'admin');
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Model release e-sign / fillable documents (2026-12-07)
+-- See docs/superpowers/specs/2026-12-07-model-release-esign-design.md.
+-- Re-runnable.
+-- ---------------------------------------------------------------------------
+alter table appointment_types add column if not exists booking_document text;
+
+alter table contracts alter column client_email drop not null;
+alter table contracts add column if not exists booking_id uuid references bookings(id) on delete set null;
+alter table contracts add column if not exists series_id uuid;
+alter table contracts add column if not exists form_schema jsonb;
+alter table contracts add column if not exists form_data jsonb;
+alter table contracts add column if not exists signature_png text;
+alter table contracts add column if not exists signer_user_agent text;
+alter table contracts add column if not exists voided_at timestamptz;
+alter table contracts add column if not exists signer_role text not null default 'primary';
+alter table contracts drop constraint if exists contracts_signer_role_check;
+alter table contracts add constraint contracts_signer_role_check
+  check (signer_role in ('primary', 'partner'));
+create index if not exists contracts_booking_id_idx on contracts (booking_id);
+create unique index if not exists contracts_one_active_per_booking
+  on contracts (booking_id, template_type)
+  where booking_id is not null and voided_at is null and signer_role = 'primary';
+
+-- reschedule_booking v4: v3 + documents follow the booking to its new row.
+create or replace function reschedule_booking(
+  p_booking_token uuid,
+  p_new_start timestamptz,
+  p_new_end timestamptz
+) returns bookings
+language plpgsql
+as $$
+declare
+  v_old bookings;
+  v_new bookings;
+begin
+  select * into v_old from bookings
+    where booking_token = p_booking_token and status = 'confirmed'
+    for update;
+
+  if not found then
+    raise exception 'booking_not_found_or_not_confirmed';
+  end if;
+
+  update bookings set status = 'canceled', canceled_at = now(), invoice_id = null
+    where id = v_old.id;
+
+  insert into bookings (
+    appointment_type_id, client_name, client_email, client_phone,
+    start_time, end_time, status, notes, booking_token,
+    payment_intent_id, amount_paid_cents, discount_code, discount_cents,
+    source, payment_method, internal_notes, series_id, invoice_id
+  ) values (
+    v_old.appointment_type_id, v_old.client_name, v_old.client_email, v_old.client_phone,
+    p_new_start, p_new_end, 'confirmed', v_old.notes, v_old.booking_token,
+    v_old.payment_intent_id, v_old.amount_paid_cents, v_old.discount_code, v_old.discount_cents,
+    v_old.source, v_old.payment_method, v_old.internal_notes, v_old.series_id, v_old.invoice_id
+  ) returning * into v_new;
+
+  update invoices set booking_id = v_new.id where booking_id = v_old.id;
+  update contracts set booking_id = v_new.id where booking_id = v_old.id;
+
+  return v_new;
+end;
+$$;
+
+revoke execute on function reschedule_booking(uuid, timestamptz, timestamptz)
+  from public, anon, authenticated;
+
+-- Keep whatever model_release text existed, then install the rewritten,
+-- fillable release (owner-approved copy, 2026-12-07). Only replaces text
+-- that can't drive the form (no field markers).
+insert into templates (template_type, content)
+  select 'model_release_previous', content from templates
+  where template_type = 'model_release' and content not like '%{{field:medium}}%'
+on conflict (template_type) do update set content = excluded.content, updated_at = now();
+
+update templates set updated_at = now(), content = $release$MODEL RELEASE & STUDIO CONDUCT AGREEMENT
+Last updated: December 2026
+
+This agreement is between {{client_name}} ("Model") and Zach K. Johnson ("Photographer") of ZK Imagery, LLC, 2101 W Broadway, Columbia, MO 65203 ("the Business").
+
+1. MEDIA PERMISSIONS
+Subject to the Model's choices in Section 3, which control over anything else in this agreement, the Model grants Photographer and the Business the perpetual right to take, use, publish and republish photographs, video and other visual media of the Model from this session — in whole or in part, edited or composited, under the Model's own name or a fictitious name (unless Anonymous or Private is chosen) — in any medium now known or later developed, including print and online, for art, editorial, portfolio, promotion, advertising or trade.
+
+No image or video will be published or shared until the Model has reviewed and approved it.
+
+The Model consents to editing, retouching and compositing, including changes to color, size, shape, perspective, context and background. The Model releases Photographer, the Business and anyone acting with their permission from any claim arising from such changes, or from use consistent with this agreement, including claims of libel or violation of the right of publicity or privacy.
+
+The Model may receive and keep all completed photographs and use them for any purpose consistent with the visibility chosen in Section 3.
+
+2. STUDIO CONDUCT
+Before the session, the Model will tell Photographer about any needs, accommodations, medical issues (such as allergies to materials, fabrics or food) or limits that could affect the shoot.
+
+Photographer will never approach or touch the Model without asking first and receiving explicit consent. Any touch is limited to directing a pose, adjusting hair or hand placement, placing a costume or lingerie piece, or helping when the Model asks.
+
+Both parties will act professionally during the session and in any later communication about it. Crude comments, suggestions, or physical or sexual contact not agreed to before the shoot will not be tolerated from either party. If the Model behaves this way, the session ends and the Model will be asked to leave the studio. If Photographer does, the Model may end the session immediately.
+
+The Model may pause or end the session, or withdraw consent to any content, at any time and for any reason.
+
+Photographer may stop a session at any time if this agreement is violated, or at his discretion. Photographer will not shoot anything racist, sexist, violent, degrading, overtly political or non-consensual (including consensual non-consensual), or otherwise in poor taste. If the Model asks for such content, or keeps asking after being told no, the session ends and the Model will be asked to leave.
+
+3. CONSENT TO CONTENT
+This session has been advertised, discussed and understood to be erotic, sensual and/or sexually explicit. Check each option you consent to and leave unchecked anything you don't. Nothing will be asked for or shot that isn't checked here.
+
+{{field:medium}}
+
+{{field:visibility}}
+
+{{field:style}}
+
+Depending on the content chosen, Photographer may give explicit direction, limited to what is being shot. Photographer will have no sexual contact with the Model. Any partner who appears must be a consenting adult, must sign their own copy of this agreement and must show valid photo ID before shooting begins. If consent is withdrawn at any point, or anything not agreed to is suggested, the shoot stops immediately.
+
+4. AGE AND IDENTIFICATION
+The Model confirms they are at least 18 years old and able to sign contracts in their own name. The Model must show a valid government-issued photo ID (driver's license, state ID or passport) on the day of the shoot. Photographer will check it visually and will not keep a copy. Without valid ID, the shoot will not happen.
+
+5. RELEASE OF LIABILITY
+To the fullest extent permitted by law, the Model releases and holds harmless Photographer, the Business and their employees, contractors, agents, representatives, heirs and assigns from any claim, demand or cause of action arising from the Model's participation in the session, including injury, loss or damage. The Model understands the risks involved and accepts responsibility for them. This release does not cover gross negligence or intentional misconduct.
+
+6. GENERAL
+This agreement is governed by the laws of Missouri. If any part is found unenforceable, the rest remains in effect. It binds the Model and the Model's heirs, legal representatives and assigns. The Model has read this agreement in full before signing and understands it.$release$
+where template_type = 'model_release' and content not like '%{{field:medium}}%';
+
+notify pgrst, 'reload schema';
