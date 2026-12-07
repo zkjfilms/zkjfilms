@@ -1,6 +1,268 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getSupabaseClient } from "@/lib/supabase";
+import { requireAdmin } from "@/lib/adminAccess";
+import { formatBusinessDateTime, formatCents } from "@/lib/format";
+import { businessDayUtcBounds, utcIsoToBusinessDate, BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 
-// Land on Bookings (first in the admin nav) — it opens on upcoming sessions.
-export default function AdminIndexPage() {
-  redirect("/admin/bookings");
+export function generateMetadata(): Metadata {
+  return { title: "Admin — Today" };
+}
+
+type TypeRel = { name: string; booking_document: string | null };
+type SessionRow = {
+  id: string;
+  client_name: string;
+  start_time: string;
+  end_time: string;
+  series_id: string | null;
+  appointment_types: TypeRel | TypeRel[] | null;
+};
+
+function rel(row: SessionRow): TypeRel | null {
+  const r = row.appointment_types;
+  return Array.isArray(r) ? (r[0] ?? null) : r;
+}
+
+// Date.now() stays in plain helpers, not the component body (purity rule).
+function windowBounds() {
+  const now = new Date();
+  const today = utcIsoToBusinessDate(now.toISOString());
+  const { startUtc } = businessDayUtcBounds(today);
+  const in7 = new Date(now.getTime() + 7 * 86400000).toISOString();
+  const in14 = new Date(now.getTime() + 14 * 86400000).toISOString();
+  return { nowIso: now.toISOString(), today, startOfTodayUtc: startUtc, in7, in14 };
+}
+
+function timeOnly(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-US", {
+    timeZone: BUSINESS_TIME_ZONE,
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function dayHeading(iso: string, today: string): string {
+  const day = utcIsoToBusinessDate(iso);
+  if (day === today) return "Today";
+  return new Date(iso).toLocaleDateString("en-US", {
+    timeZone: BUSINESS_TIME_ZONE,
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+const CARD = "border border-border p-5";
+const QUICK =
+  "border border-border px-4 py-2 text-xs uppercase tracking-[0.15em] text-foreground transition-colors hover:border-accent hover:text-accent";
+
+export default async function AdminTodayPage() {
+  if (!(await requireAdmin())) return null;
+  const supabase = getSupabaseClient();
+  const { nowIso, today, startOfTodayUtc, in7, in14 } = windowBounds();
+
+  const [sessionsRes, leadsRes, invoicesRes, galleriesRes] = await Promise.all([
+    supabase
+      .from("bookings")
+      .select("id, client_name, start_time, end_time, series_id, appointment_types(name, booking_document)")
+      .eq("status", "confirmed")
+      .gte("start_time", startOfTodayUtc)
+      .lt("start_time", in14)
+      .order("start_time", { ascending: true }),
+    supabase
+      .from("leads")
+      .select("id, name, session_type, created_at", { count: "exact" })
+      .eq("status", "new")
+      .order("created_at", { ascending: false })
+      .limit(5),
+    supabase.from("invoices").select("id, due_date, invoice_line_items(amount_cents)").eq("status", "open"),
+    supabase
+      .from("galleries")
+      .select("slug, title, expires_at")
+      .is("archived_at", null)
+      .gte("expires_at", nowIso)
+      .lt("expires_at", in14)
+      .order("expires_at", { ascending: true }),
+  ]);
+  for (const [label, res] of [
+    ["sessions", sessionsRes],
+    ["leads", leadsRes],
+    ["invoices", invoicesRes],
+    ["galleries", galleriesRes],
+  ] as const) {
+    if (res.error) console.error(`Today page: ${label} failed:`, res.error);
+  }
+
+  const sessions = (sessionsRes.data ?? []) as SessionRow[];
+  const upcomingWeek = sessions.filter((s) => s.start_time < in7);
+
+  // Unsigned releases for sessions in the next 14 days.
+  const needsDoc = sessions.filter((s) => rel(s)?.booking_document);
+  let unsigned: SessionRow[] = [];
+  if (needsDoc.length > 0) {
+    const ids = needsDoc.map((s) => s.id);
+    const seriesIds = [...new Set(needsDoc.map((s) => s.series_id).filter((x): x is string => !!x))];
+    const filter = [`booking_id.in.(${ids.join(",")})`, ...(seriesIds.length ? [`series_id.in.(${seriesIds.join(",")})`] : [])].join(",");
+    const { data: docs, error } = await supabase
+      .from("contracts")
+      .select("booking_id, series_id, signed")
+      .eq("signer_role", "primary")
+      .is("voided_at", null)
+      .or(filter);
+    if (error) console.error("Today page: releases failed:", error);
+    else {
+      unsigned = needsDoc.filter((s) => {
+        const mine = (docs ?? []).filter(
+          (d) => d.booking_id === s.id || (s.series_id !== null && d.series_id === s.series_id),
+        );
+        return mine.length === 0 || !mine.some((d) => d.signed);
+      });
+    }
+  }
+  const unsignedIds = new Set(unsigned.map((s) => s.id));
+
+  const invoices = invoicesRes.data ?? [];
+  const overdue = invoices.filter((i) => i.due_date && i.due_date < today);
+  const openTotal = invoices.reduce(
+    (sum, i) =>
+      sum + ((i.invoice_line_items ?? []) as { amount_cents: number }[]).reduce((t, li) => t + li.amount_cents, 0),
+    0,
+  );
+  const newLeadCount = leadsRes.count ?? 0;
+  const expiring = galleriesRes.data ?? [];
+
+  // Group the week's sessions by business day.
+  const days: { heading: string; items: SessionRow[] }[] = [];
+  for (const s of upcomingWeek) {
+    const heading = dayHeading(s.start_time, today);
+    const last = days[days.length - 1];
+    if (last && last.heading === heading) last.items.push(s);
+    else days.push({ heading, items: [s] });
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-6 py-12 sm:px-10">
+      <div className="mb-8">
+        <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted">Admin</p>
+        <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">Today</h1>
+      </div>
+
+      <div className="mb-10 flex flex-wrap gap-3">
+        <Link href="/admin/bookings/new" className={QUICK}>Book client</Link>
+        <Link href="/admin/galleries/new" className={QUICK}>New gallery</Link>
+        <Link href="/admin/availability" className={QUICK}>Availability</Link>
+        <Link href="/admin/invoices" className={QUICK}>Invoices</Link>
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">
+        <section>
+          <h2 className="mb-4 text-xs uppercase tracking-[0.3em] text-muted">Next 7 days</h2>
+          {sessionsRes.error ? (
+            <p className="text-sm text-red-700">Couldn&apos;t load sessions.</p>
+          ) : days.length === 0 ? (
+            <p className="text-sm text-muted">No sessions in the next 7 days.</p>
+          ) : (
+            <div className="space-y-6">
+              {days.map((day) => (
+                <div key={day.heading}>
+                  <p className="mb-2 text-sm text-foreground">{day.heading}</p>
+                  <ul className="divide-y divide-border border border-border">
+                    {day.items.map((s) => (
+                      <li key={s.id}>
+                        <Link
+                          href={`/admin/bookings/${s.id}`}
+                          className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3 transition-colors hover:bg-foreground/5"
+                        >
+                          <span className="w-20 text-sm text-foreground">{timeOnly(s.start_time)}</span>
+                          <span className="flex-1 text-sm text-foreground">{s.client_name}</span>
+                          <span className="text-xs text-muted">{rel(s)?.name ?? "Session"}</span>
+                          {unsignedIds.has(s.id) && (
+                            <span className="text-[11px] uppercase tracking-[0.15em] text-red-700">Release unsigned</span>
+                          )}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-4">
+          <h2 className="text-xs uppercase tracking-[0.3em] text-muted">Needs attention</h2>
+
+          <div className={CARD}>
+            <div className="flex items-baseline justify-between">
+              <p className="text-sm text-foreground">New leads</p>
+              <Link href="/admin/leads" className="text-xs text-accent hover:underline">
+                {newLeadCount} →
+              </Link>
+            </div>
+            {(leadsRes.data ?? []).length > 0 && (
+              <ul className="mt-3 space-y-1 text-xs text-muted">
+                {(leadsRes.data ?? []).map((l) => (
+                  <li key={l.id} className="flex justify-between gap-3">
+                    <span>{l.name} · {l.session_type}</span>
+                    <Link href={`/admin/bookings/new?lead=${l.id}`} className="text-accent hover:underline">Book</Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className={CARD}>
+            <p className="text-sm text-foreground">Unsigned releases (next 14 days)</p>
+            {unsigned.length === 0 ? (
+              <p className="mt-2 text-xs text-muted">All signed.</p>
+            ) : (
+              <ul className="mt-3 space-y-1 text-xs text-muted">
+                {unsigned.map((s) => (
+                  <li key={s.id}>
+                    <Link href={`/admin/bookings/${s.id}`} className="hover:text-foreground hover:underline">
+                      {s.client_name} · {formatBusinessDateTime(s.start_time)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className={CARD}>
+            <div className="flex items-baseline justify-between">
+              <p className="text-sm text-foreground">Open invoices</p>
+              <Link href="/admin/invoices" className="text-xs text-accent hover:underline">
+                {invoices.length} →
+              </Link>
+            </div>
+            <p className="mt-2 text-xs text-muted">
+              {formatCents(openTotal)} outstanding
+              {overdue.length > 0 && <span className="text-red-700"> · {overdue.length} overdue</span>}
+            </p>
+          </div>
+
+          <div className={CARD}>
+            <div className="flex items-baseline justify-between">
+              <p className="text-sm text-foreground">Galleries expiring soon</p>
+              <Link href="/admin/galleries?status=expiring" className="text-xs text-accent hover:underline">
+                {expiring.length} →
+              </Link>
+            </div>
+            {expiring.length > 0 && (
+              <ul className="mt-3 space-y-1 text-xs text-muted">
+                {expiring.map((g) => (
+                  <li key={g.slug}>
+                    <Link href={`/admin/galleries/${g.slug}`} className="hover:text-foreground hover:underline">
+                      {g.title} · {formatBusinessDateTime(g.expires_at as string)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
 }
