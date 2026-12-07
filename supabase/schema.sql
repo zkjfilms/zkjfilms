@@ -915,3 +915,12 @@ select 'Studio weekends', array[0,5,6]::smallint[], '09:00', '17:00', 2, '2026-1
 where not exists (select 1 from availability_schedules);
 
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Gallery admin (2026-12-07): galleries can be created and managed from
+-- Admin → Galleries and linked to the booking they came from. Re-runnable.
+-- ---------------------------------------------------------------------------
+alter table galleries add column if not exists booking_id uuid references bookings(id) on delete set null;
+create index if not exists galleries_booking_id_idx on galleries (booking_id);
+
+notify pgrst, 'reload schema';

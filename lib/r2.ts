@@ -13,7 +13,7 @@ import { requireEnv } from "@/lib/env";
 
 const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME ?? "";
 
-function getR2Client(): S3Client {
+export function getR2Client(): S3Client {
   return new S3Client({
     region: "auto",
     endpoint: requireEnv("R2_ENDPOINT"),
@@ -72,16 +72,16 @@ export function galleryPreviewKeys(slug: string, filename: string) {
 // re-uploaded) changes the fingerprint, so a stale zip simply doesn't
 // match and is never served. scripts/gallery.mjs galleryFingerprint() must
 // compute exactly the same value.
-function galleryFingerprint(objects: { filename: string; etag: string }[]): string {
+export function galleryFingerprint(objects: { filename: string; etag: string }[]): string {
   const lines = objects
     .map((o) => `${o.filename}\t${o.etag.replaceAll('"', "")}`)
     .sort();
   return createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 16);
 }
 
-type ListedObject = { Key: string; Size: number; ETag: string };
+export type ListedObject = { Key: string; Size: number; ETag: string };
 
-async function listAllObjects(client: S3Client, prefix: string): Promise<ListedObject[]> {
+export async function listAllObjects(client: S3Client, prefix: string): Promise<ListedObject[]> {
   const objects: ListedObject[] = [];
   let ContinuationToken: string | undefined;
   do {

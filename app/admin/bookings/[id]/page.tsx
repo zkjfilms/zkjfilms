@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -37,7 +38,7 @@ export default async function AdminBookingPage({
   const docFilter = row.series_id
     ? `booking_id.eq.${id},series_id.eq.${row.series_id}`
     : `booking_id.eq.${id}`;
-  const [siblingsRes, typesRes, docsRes] = await Promise.all([
+  const [siblingsRes, typesRes, docsRes, galleriesRes] = await Promise.all([
     row.series_id
       ? supabase
           .from("bookings")
@@ -56,7 +57,13 @@ export default async function AdminBookingPage({
       )
       .or(docFilter)
       .order("created_at", { ascending: true }),
+    supabase
+      .from("galleries")
+      .select("slug, title, archived_at")
+      .eq("booking_id", row.id)
+      .order("created_at", { ascending: true }),
   ]);
+  if (galleriesRes.error) console.error("Supabase booking galleries failed:", galleriesRes.error);
   if (docsRes.error) console.error("Supabase documents load failed:", docsRes.error);
   if (siblingsRes.error) console.error("Supabase series load failed:", siblingsRes.error);
   if (typesRes.error) console.error("Supabase appointment types failed:", typesRes.error);
@@ -123,6 +130,29 @@ export default async function AdminBookingPage({
           ) : null
         }
       />
+
+      <section className="mt-12 border-t border-border pt-8">
+        <p className="text-xs uppercase tracking-[0.2em] text-muted">Gallery</p>
+        <ul className="mt-3 space-y-2 text-sm">
+          {(galleriesRes.data ?? []).map((g) => (
+            <li key={g.slug}>
+              <Link
+                href={`/admin/galleries/${g.slug}`}
+                className="text-foreground underline-offset-4 hover:underline"
+              >
+                {g.title}
+              </Link>
+              {g.archived_at && <span className="ml-2 text-xs text-muted">(archived)</span>}
+            </li>
+          ))}
+        </ul>
+        <Link
+          href={`/admin/galleries/new?booking=${booking.id}`}
+          className="mt-3 inline-block text-xs uppercase tracking-[0.15em] text-accent underline underline-offset-4"
+        >
+          {(galleriesRes.data ?? []).length > 0 ? "Create another gallery" : "Create gallery for this booking"}
+        </Link>
+      </section>
     </div>
   );
 }
