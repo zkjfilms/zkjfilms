@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   seriesDates,
   type AdminBookingPayload,
@@ -68,6 +69,7 @@ export default function AdminBookingForm({
   clients: DirectoryClient[];
   initial: Initial;
 }) {
+  const router = useRouter();
   const initialType = types.find((t) => t.id === initial.type);
   const initialStart = initial.start;
 
@@ -215,6 +217,27 @@ export default function AdminBookingForm({
     }
   }
 
+  function bookAnother(r: Result, href: string) {
+    setName(r.name);
+    setEmail(r.email);
+    setPhone(r.phone);
+    setTypeId("");
+    setDate("");
+    setStart("");
+    setEnd("");
+    setPayment({ kind: "free", amount: "", method: "cash", dueDate: "" });
+    setRepeatOn(false);
+    setEvery("weekly");
+    setCount(4);
+    setNotes("");
+    setInternalNotes("");
+    setSendEmail(true);
+    setWarnings(null);
+    setError("");
+    setResult(null);
+    router.replace(href);
+  }
+
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     void submit(false);
@@ -267,12 +290,13 @@ export default function AdminBookingForm({
           >
             View booking
           </Link>
-          <Link
-            href={`/admin/bookings/new?${another}`}
-            className="text-foreground hover:underline"
+          <button
+            type="button"
+            onClick={() => bookAnother(result, `/admin/bookings/new?${another}`)}
+            className="text-xs uppercase tracking-[0.15em] text-foreground hover:underline"
           >
             Book another for {result.name}
-          </Link>
+          </button>
           <Link href="/admin/bookings" className="text-muted hover:text-foreground">
             Back to bookings
           </Link>
