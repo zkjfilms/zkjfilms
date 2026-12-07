@@ -67,17 +67,13 @@ function DocumentRowView({
     setPending(true);
     onNotice(null);
     try {
-      const res = await fetch(`/api/admin/bookings/${bookingId}/documents`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "send" }),
-      });
+      const res = await fetch(`/api/admin/contracts/${doc.id}/send-email`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         onNotice({ kind: "error", text: data.error ?? "Couldn't send. Please try again." });
         return;
       }
-      onNotice({ kind: "ok", text: "Model release emailed." });
+      onNotice({ kind: "ok", text: `Model release emailed to ${doc.clientName}.` });
       router.refresh();
     } catch {
       onNotice({ kind: "error", text: "Couldn't send. Please try again." });
@@ -131,7 +127,7 @@ function DocumentRowView({
             Partner
           </span>
         )}
-        <span className={doc.signed ? "text-accent" : "text-muted"}>
+        <span className={doc.signed && !voided ? "text-accent" : "text-muted"}>
           {voided ? `Voided ${stamp(doc.voidedAt!)}` : statusText(doc)}
         </span>
         {doc.clientEmail && <span className="text-xs text-muted">{doc.clientEmail}</span>}
@@ -161,7 +157,7 @@ function DocumentRowView({
             {copied ? "Copied" : "Copy signing link"}
           </button>
         )}
-        {canAct && !voided && !doc.signed && !isPartner && doc.clientEmail && (
+        {canAct && !voided && !doc.signed && doc.clientEmail && (
           <button type="button" onClick={() => void send()} disabled={pending} className={LINK_BUTTON}>
             {pending ? "Working…" : doc.emailSentAt ? "Resend" : "Send"}
           </button>
@@ -249,7 +245,10 @@ export default function DocumentPanel({
         setNotice({ kind: "error", text: data.error ?? "Couldn't send. Please try again." });
         return;
       }
-      setNotice({ kind: "ok", text: "Model release emailed." });
+      setNotice({
+        kind: "ok",
+        text: data.emailed ? "Model release emailed." : "Created — copy the signing link below.",
+      });
       router.refresh();
     } catch {
       setNotice({ kind: "error", text: "Couldn't send. Please try again." });
@@ -297,7 +296,7 @@ export default function DocumentPanel({
 
       {ordered.length === 0 && (
         <p className="text-sm text-muted">
-          Nothing sent yet.{!hasEmail && " Add the client's email to send it, or create it and copy the signing link."}
+          Nothing sent yet.{!hasEmail && " With no client email, create the signing link and copy it to the client."}
         </p>
       )}
 
@@ -317,7 +316,10 @@ export default function DocumentPanel({
       )}
 
       {notice && (
-        <p className={`text-sm ${notice.kind === "error" ? "font-medium text-red-700" : "text-muted"}`} role="status">
+        <p
+          className={`text-sm ${notice.kind === "error" ? "font-medium text-red-700" : "text-muted"}`}
+          role={notice.kind === "error" ? "alert" : "status"}
+        >
           {notice.text}
         </p>
       )}
@@ -326,7 +328,7 @@ export default function DocumentPanel({
         <div className="flex flex-wrap items-center gap-6">
           {typeHasDocument && !hasActivePrimary && (
             <button type="button" onClick={() => void createPrimary()} disabled={pending} className={BUTTON}>
-              {pending ? "Working…" : "Send model release"}
+              {pending ? "Working…" : hasEmail ? "Send model release" : "Create signing link"}
             </button>
           )}
           {!adding && (typeHasDocument || documents.length > 0) && (

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
-import { buildClientRollups } from "@/lib/clientRollup";
+import { buildClientRollups, isUpcoming } from "@/lib/clientRollup";
 import ClientDirectoryList from "./ClientDirectoryList";
 import UpcomingSessions from "./UpcomingSessions";
 import { hasUnsignedDocument } from "@/lib/documents/schema";
@@ -60,10 +60,11 @@ export default async function AdminClientsPage() {
 
   // One query for every active (unvoided) document attached to a booking
   // that needs one, matched by booking id or series id.
-  const docBookings = rows.filter((r) => typeRel(r)?.booking_document);
+  const docBookings = rows.filter((r) => typeRel(r)?.booking_document && isUpcoming(r.end_time, now));
   const bookingIds = docBookings.map((r) => r.id);
   const seriesIds = [...new Set(docBookings.map((r) => r.series_id).filter((s): s is string => !!s))];
   let docs: DocRow[] = [];
+  let docsFailed = false;
   if (bookingIds.length > 0) {
     const filter = [`booking_id.in.(${bookingIds.join(",")})`, ...(seriesIds.length > 0 ? [`series_id.in.(${seriesIds.join(",")})`] : [])].join(",");
     const { data, error: docError } = await supabase
@@ -71,7 +72,10 @@ export default async function AdminClientsPage() {
       .select("booking_id, series_id, signer_role, signed, voided_at")
       .is("voided_at", null)
       .or(filter);
-    if (docError) console.error("documents for client rollup failed:", docError);
+    if (docError) {
+      console.error("documents for client rollup failed:", docError);
+      docsFailed = true;
+    }
     docs = (data ?? []) as DocRow[];
   }
 
@@ -82,7 +86,7 @@ export default async function AdminClientsPage() {
         ? docs.filter((d) => d.booking_id === row.id || (row.series_id !== null && d.series_id === row.series_id))
         : [];
       const documentUnsigned =
-        needsDocument && (!mine.some((d) => d.signer_role === "primary") || hasUnsignedDocument(mine));
+        needsDocument && !docsFailed && (!mine.some((d) => d.signer_role === "primary") || hasUnsignedDocument(mine));
       return { ...row, typeName: typeName(row), needsDocument, documentUnsigned };
     }),
     now,

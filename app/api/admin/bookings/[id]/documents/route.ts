@@ -32,7 +32,8 @@ export async function POST(
     }
     if (row.signed) return Response.json({ error: "This document is already signed." }, { status: 409 });
     if (!row.client_email) {
-      return Response.json({ error: "This booking has no client email." }, { status: 409 });
+      // Created, but nobody to email: the owner copies the signing link.
+      return Response.json({ ok: true, documentId: row.id, emailed: false });
     }
     const sent = await sendDocumentEmail(row.id);
     if (!sent.ok) {
