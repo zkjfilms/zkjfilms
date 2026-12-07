@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/adminAccess";
+import { markLeadsBooked } from "@/lib/leadsServer";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   parseAdminBookingPayload,
@@ -128,6 +129,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
   const created = [...inserted].sort((a, b) => a.start_time.localeCompare(b.start_time));
+  await markLeadsBooked(supabase, payload.clientEmail);
 
   let invoiceUrl: string | null = null;
   let invoiceError: string | null = null;

@@ -5,6 +5,7 @@
 import type Stripe from "stripe";
 import { getSupabaseClient } from "@/lib/supabase";
 import { deliverBookingDocument } from "@/lib/documents/delivery";
+import { markLeadsBooked } from "@/lib/leadsServer";
 import { sendBookingPaymentConfirmedEmail, notifyOwner } from "@/lib/email";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
@@ -67,6 +68,7 @@ export async function handleBookingCheckoutCompleted(
   }
 
   await notifyOwner({ kind: "booked", booking });
+  await markLeadsBooked(supabase, booking.client_email);
 
   await deliverBookingDocument(booking.id, { send: true });
 

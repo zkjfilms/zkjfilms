@@ -3,6 +3,7 @@ import { fetchOpenSlotsForDate } from "@/lib/availabilityQuery";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { createFullPaymentCheckoutSession } from "@/lib/stripe";
 import { deliverBookingDocument } from "@/lib/documents/delivery";
+import { markLeadsBooked } from "@/lib/leadsServer";
 import { sendFreeBookingConfirmedEmail, sendBookingPaymentConfirmedEmail, notifyOwner } from "@/lib/email";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
@@ -217,6 +218,7 @@ export async function POST(request: Request) {
     }
 
     await notifyOwner({ kind: "booked", booking: { ...booking, appointment_types: { name: type.name } } });
+    await markLeadsBooked(supabase, booking.client_email);
 
     await deliverBookingDocument(booking.id, { send: true });
 
