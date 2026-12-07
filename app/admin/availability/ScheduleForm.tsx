@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import {
   addDays,
-  orderDays,
+  blockStartOf,
   upcomingOccurrences,
   weekdayOf,
   type AvailabilitySchedule,
@@ -34,17 +34,16 @@ const REPEAT_OPTIONS = [
   { value: 1, label: "Every week" },
   { value: 2, label: "Every other week" },
   { value: 3, label: "Every 3 weeks" },
-  { value: 4, label: "Every 4 weeks" },
+  ...[4, 5, 6, 7, 8].map((n) => ({ value: n, label: `Every ${n} weeks` })),
 ];
 
-// Next date on or after `from` that falls on one of `days`, taking the
-// earliest day of the week order (Mon-first) so a Fri–Sun block anchors
-// on its Friday.
+// First date on or after `from` that starts an open stretch of `days`
+// (a selected day whose previous day isn't selected) — so a Fri–Sun
+// stretch anchors on its Friday and a Sat–Mon one on its Saturday.
 function nextBlockStart(from: string, days: number[]): string {
-  const first = orderDays(days)[0];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 14; i++) {
     const date = addDays(from, i);
-    if (weekdayOf(date) === first) return date;
+    if (days.includes(weekdayOf(date)) && blockStartOf(date, days) === date) return date;
   }
   return from;
 }
@@ -92,10 +91,15 @@ export default function ScheduleForm({
     if (!anchorTouched && next.length > 0) setAnchorDate(nextBlockStart(today, next));
   }
 
-  // A brand-new schedule starts at its first open day; an edit keeps its
-  // original start (or the earlier first open day) unless it's split.
+  // The cycle counts from the first day of the stretch the picked day is in.
+  const anchor = days.length > 0 ? blockStartOf(anchorDate, days) : anchorDate;
+  // A new schedule starts at its first open day. An edit keeps its start
+  // date — only moving the first open day earlier than it extends it
+  // (a split copy keeps its old anchor, so it never reaches back).
   const startsOn =
-    schedule && schedule.startsOn < anchorDate ? schedule.startsOn : anchorDate;
+    schedule && !(anchorDate !== schedule.anchorDate && anchor < schedule.startsOn)
+      ? schedule.startsOn
+      : anchor;
   const preview: AvailabilitySchedule | null =
     days.length > 0 && anchorDate && days.includes(weekdayOf(anchorDate))
       ? {
@@ -104,7 +108,7 @@ export default function ScheduleForm({
           startTime: hours.startTime,
           endTime: hours.endTime,
           everyNWeeks,
-          anchorDate,
+          anchorDate: anchor,
           startsOn: canSplit && applyFrom === "date" && effectiveFrom > startsOn ? effectiveFrom : startsOn,
           endsOn: endsOn || null,
           active: true,
@@ -126,7 +130,7 @@ export default function ScheduleForm({
       startTime: hours.startTime,
       endTime: hours.endTime,
       everyNWeeks,
-      anchorDate,
+      anchorDate: anchor,
       startsOn,
       endsOn: endsOn || null,
       active: schedule?.active ?? true,
@@ -218,6 +222,11 @@ export default function ScheduleForm({
             <span className="mt-1 block text-xs text-muted">
               The first day of an open stretch &mdash; e.g. the Friday of an open weekend. The
               cycle counts from here.
+            </span>
+          )}
+          {anchor !== anchorDate && (
+            <span className="mt-1 block text-xs text-accent">
+              Counts from {formatSpan(anchor, anchor)}, the start of that stretch.
             </span>
           )}
         </label>

@@ -35,15 +35,17 @@ export async function PUT(request: Request) {
     console.error("hours_presets read failed:", readError);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
+  let insertedIds: string[] = [];
   if (presets.length > 0) {
-    const { error } = await supabase.from("hours_presets").insert(
+    const { data: inserted, error } = await supabase.from("hours_presets").insert(
       presets.map((p, i) => ({
         name: p.name,
         start_time: p.startTime,
         end_time: p.endTime,
         sort_order: i,
       })),
-    );
+    ).select("id");
+    insertedIds = (inserted ?? []).map((r) => r.id);
     if (error) {
       console.error("hours_presets insert failed:", error);
       return Response.json({ error: "Something went wrong." }, { status: 500 });
@@ -56,6 +58,7 @@ export async function PUT(request: Request) {
     const { error } = await supabase.from("hours_presets").delete().in("id", oldIds);
     if (error) {
       console.error("hours_presets delete failed:", error);
+      if (insertedIds.length > 0) await supabase.from("hours_presets").delete().in("id", insertedIds);
       return Response.json({ error: "Something went wrong." }, { status: 500 });
     }
   }

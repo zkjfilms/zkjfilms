@@ -96,6 +96,18 @@ export function hoursFromSchedules(
   return start !== null && end !== null ? { startTime: start, endTime: end } : null;
 }
 
+// Moves a date back to the first day of the open stretch it sits in
+// (e.g. Sat of a Fri–Sun stretch -> that Friday), so the cycle counts
+// from the start of a stretch and never splits one across periods.
+export function blockStartOf(date: string, days: number[]): string {
+  if (days.length >= 7) return date;
+  let start = date;
+  for (let i = 0; i < 6 && days.includes(weekdayOf(addDays(start, -1))); i++) {
+    start = addDays(start, -1);
+  }
+  return start;
+}
+
 export type Occurrence = { start: string; end: string; dates: string[] };
 
 // The next `count` open blocks of a schedule on or after `fromDate` — a
@@ -259,7 +271,8 @@ export function parseScheduleInput(
   if (!days.includes(weekdayOf(b.anchorDate))) {
     return { ok: false, error: "The first open day must fall on one of the selected days." };
   }
-  const startsOn = b.startsOn === undefined || b.startsOn === null ? b.anchorDate : b.startsOn;
+  const anchorDate = blockStartOf(b.anchorDate, days);
+  const startsOn = b.startsOn === undefined || b.startsOn === null ? anchorDate : b.startsOn;
   if (!isIsoDate(startsOn)) return { ok: false, error: "Invalid start date." };
   const endsOn = b.endsOn === undefined || b.endsOn === null || b.endsOn === "" ? null : b.endsOn;
   if (endsOn !== null && (!isIsoDate(endsOn) || endsOn < startsOn)) {
@@ -273,7 +286,7 @@ export function parseScheduleInput(
       startTime,
       endTime,
       everyNWeeks,
-      anchorDate: b.anchorDate,
+      anchorDate,
       startsOn,
       endsOn,
       active: b.active === undefined ? true : b.active === true,

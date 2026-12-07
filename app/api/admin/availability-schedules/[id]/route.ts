@@ -4,6 +4,7 @@ import { broadcastAvailabilityChange } from "@/lib/realtimeBroadcast";
 import { SCHEDULE_COLUMNS, toSchedule, toScheduleRow, type ScheduleRow } from "@/lib/schedulesDb";
 import { addDays, isIsoDate, parseScheduleInput } from "@/lib/schedules";
 import { revalidateStudioHours } from "@/lib/studioHours";
+import { utcIsoToBusinessDate } from "@/lib/scheduling";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -55,9 +56,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       console.error("availability_schedules split insert failed:", insertError);
       return Response.json({ error: "Something went wrong." }, { status: 500 });
     }
+    // The old version stops the day before — or keeps its own earlier end.
+    const dayBefore = addDays(effectiveFrom, -1);
+    const oldEnd = existing.endsOn !== null && existing.endsOn < dayBefore ? existing.endsOn : dayBefore;
     const { error: endError } = await supabase
       .from("availability_schedules")
-      .update({ ends_on: addDays(effectiveFrom, -1) })
+      .update({ ends_on: oldEnd })
       .eq("id", id);
     if (endError) {
       console.error("availability_schedules split end failed:", endError);
@@ -93,7 +97,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     console.error("availability_schedules delete failed:", error);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
-  await broadcastAvailabilityChange({ date: new Date().toISOString().slice(0, 10) });
+  await broadcastAvailabilityChange({ date: utcIsoToBusinessDate(new Date().toISOString()) });
   revalidateStudioHours();
   return Response.json({ ok: true });
 }

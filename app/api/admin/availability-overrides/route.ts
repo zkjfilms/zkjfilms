@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     console.error("availability_schedules read failed:", error);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
-  const [{ data: overrides, error: overridesError }, { data: blocked }] = await Promise.all([
+  const [{ data: overrides, error: overridesError }, { data: blocked, error: blockedError }] = await Promise.all([
     supabase
       .from("availability_overrides")
       .select("date, start_time, end_time, is_closed")
@@ -67,8 +67,8 @@ export async function GET(request: Request) {
       .lte("date", lastDate),
     supabase.from("blocked_times").select("date").gte("date", firstDate).lte("date", lastDate),
   ]);
-  if (overridesError) {
-    console.error("availability_overrides read failed:", overridesError);
+  if (overridesError || blockedError) {
+    console.error("availability month read failed:", overridesError ?? blockedError);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
 

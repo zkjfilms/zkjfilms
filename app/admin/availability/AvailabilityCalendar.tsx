@@ -58,6 +58,7 @@ export default function AvailabilityCalendar({
 }) {
   const [month, setMonth] = useState(monthKey(today));
   const [days, setDays] = useState<DayData[]>([]);
+  const visibleDays = days.filter((d) => monthKey(d.date) === month);
   const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [rangeMode, setRangeMode] = useState(false);
@@ -143,7 +144,7 @@ export default function AvailabilityCalendar({
 
   const [y, m] = month.split("-").map(Number);
   const leadingBlanks = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
-  const selectedInMonth = days.filter((d) => selected.has(d.date)).length;
+  const selectedInMonth = visibleDays.filter((d) => selected.has(d.date)).length;
   const selectedElsewhere = selected.size - selectedInMonth;
 
   return (
@@ -204,7 +205,7 @@ export default function AvailabilityCalendar({
           {Array.from({ length: leadingBlanks }, (_, i) => (
             <div key={`blank-${i}`} className="bg-background" />
           ))}
-          {days.map((day) => {
+          {visibleDays.map((day) => {
             const past = day.date < today;
             const isSelected = selected.has(day.date);
             const open = day.hours !== null;

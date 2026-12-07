@@ -86,8 +86,8 @@ export async function fetchOpenSlotsForDate(params: {
 
   const [
     { data: schedules, error: schedulesError },
-    { data: overrides },
-    { data: blocked },
+    { data: overrides, error: overridesError },
+    { data: blocked, error: blockedError },
     { data: bookings, error: bookingsError },
     { data: busy, error: busyError },
     { data: limitsRow, error: limitsError },
@@ -118,6 +118,10 @@ export async function fetchOpenSlotsForDate(params: {
   // actually "the database read failed." Let callers see the failure and
   // return a 500 instead.
   if (schedulesError) throw schedulesError;
+  // Day changes and blocked times decide which days and hours are open —
+  // a failed read must not quietly fall back to the plain schedule.
+  if (overridesError) throw overridesError;
+  if (blockedError) throw blockedError;
   if (limitsError) throw limitsError;
   if (!limitsRow) throw new Error("scheduling_limits row not found.");
 
@@ -222,8 +226,8 @@ export async function fetchOpenDatesForMonth(params: {
 
   const [
     { data: schedules, error: schedulesError },
-    { data: overrides },
-    { data: blocked },
+    { data: overrides, error: overridesError },
+    { data: blocked, error: blockedError },
     { data: bookings, error: bookingsError },
     { data: busy, error: busyError },
     { data: limitsRow, error: limitsError },
@@ -254,6 +258,10 @@ export async function fetchOpenDatesForMonth(params: {
   ]);
 
   if (schedulesError) throw schedulesError;
+  // Day changes and blocked times decide which days and hours are open —
+  // a failed read must not quietly fall back to the plain schedule.
+  if (overridesError) throw overridesError;
+  if (blockedError) throw blockedError;
   if (limitsError) throw limitsError;
   if (!limitsRow) throw new Error("scheduling_limits row not found.");
   if (bookingsError) throw bookingsError;

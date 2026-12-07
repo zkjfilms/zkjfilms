@@ -188,3 +188,26 @@ describe("parseScheduleInput", () => {
     expect(parseScheduleInput({ ...valid, name: "" }).ok).toBe(false);
   });
 });
+
+describe("anchor normalization", () => {
+  it("moves a mid-stretch first open day back to the stretch's start", async () => {
+    const { blockStartOf } = await import("@/lib/schedules");
+    expect(blockStartOf("2026-12-12", [5, 6, 0])).toBe("2026-12-11"); // Sat -> Fri
+    expect(blockStartOf("2026-12-13", [5, 6, 0])).toBe("2026-12-11"); // Sun -> Fri
+    expect(blockStartOf("2026-12-14", [6, 0, 1])).toBe("2026-12-12"); // Mon -> Sat
+    expect(blockStartOf("2026-12-08", [2, 4])).toBe("2026-12-08"); // Tue stays
+  });
+
+  it("parses a Saturday first open day as that weekend's Friday", () => {
+    const result = parseScheduleInput({
+      name: "Studio weekends",
+      daysOfWeek: [5, 6, 0],
+      startTime: "09:00",
+      endTime: "17:00",
+      everyNWeeks: 2,
+      anchorDate: "2026-12-12",
+    });
+    expect(result.ok && result.schedule.anchorDate).toBe("2026-12-11");
+    expect(result.ok && result.schedule.startsOn).toBe("2026-12-11");
+  });
+});

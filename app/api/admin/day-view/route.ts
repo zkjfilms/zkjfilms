@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   // The open-slots query below already goes through fetchOpenSlotsForDate,
   // which uses these same bounds.
   const { startUtc, endUtc } = businessDayUtcBounds(date);
-  const [{ data: bookings }, { data: blockedTimes }, { data: schedules, error: schedulesError }, { data: overrides }] =
+  const [{ data: bookings }, { data: blockedTimes }, { data: schedules, error: schedulesError }, { data: overrides, error: overridesError }] =
     await Promise.all([
       supabase
         .from("bookings")
@@ -44,8 +44,8 @@ export async function GET(request: Request) {
         .eq("date", date),
     ]);
 
-  if (schedulesError) {
-    console.error("availability_schedules read failed:", schedulesError);
+  if (schedulesError || overridesError) {
+    console.error("day-view hours read failed:", schedulesError ?? overridesError);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
   const hours = resolveHoursForDate(
