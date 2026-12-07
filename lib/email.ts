@@ -2,6 +2,7 @@ import { Resend } from "resend";
 import { BUSINESS, SITE_URL, STUDIO_ADDRESS } from "@/lib/seo";
 import { formatTimeRange, formatCents, formatBusinessDate } from "@/lib/format";
 import { escapeHtml, renderEmail, type EmailContent } from "@/lib/emailLayout";
+import { documentPdfFilename } from "@/lib/documents/filename";
 import { buildIcs, bookingEventUid, type CalendarEvent } from "@/lib/ics";
 
 
@@ -607,10 +608,6 @@ export async function sendDocumentSigningEmail(params: {
   });
 }
 
-function slugName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "signer";
-}
-
 // Sent after a document is signed: the client gets their copy, the owner
 // gets a notification with the answers summarized. Both carry the PDF.
 export async function sendDocumentSignedEmails(params: {
@@ -625,7 +622,7 @@ export async function sendDocumentSignedEmails(params: {
 }): Promise<{ client: { ok: true } | { ok: false; error: string }; owner: { ok: true } | { ok: false; error: string } }> {
   const attachments: Attachment[] = [
     {
-      filename: `model-release-${slugName(params.signerName)}-${params.sessionDate}.pdf`,
+      filename: documentPdfFilename(params.signerName, params.sessionDate),
       content: params.pdf,
       contentType: "application/pdf",
     },

@@ -9,9 +9,11 @@ type Status = "idle" | "saving" | "saved" | "error";
 export default function TemplateEditor({
   templateType,
   initialContent,
+  requiredMarkers = [],
 }: {
   templateType: string;
   initialContent: string;
+  requiredMarkers?: string[];
 }) {
   const router = useRouter();
   const [content, setContent] = useState(initialContent);
@@ -72,6 +74,12 @@ export default function TemplateEditor({
         Available tokens: {"{{client_name}}"}, {"{{client_email}}"},{" "}
         {"{{session_type}}"}, {"{{session_date}}"}, {"{{today}}"}
       </p>
+
+      {requiredMarkers.length > 0 && (
+        <p className="mt-1 text-xs text-muted">
+          Required fields (keep these in the text): {requiredMarkers.join(", ")}
+        </p>
+      )}
 
       {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
 

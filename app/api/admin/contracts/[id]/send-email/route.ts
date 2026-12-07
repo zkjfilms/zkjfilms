@@ -15,7 +15,7 @@ export async function POST(
   const supabase = getSupabaseClient();
   const { data: contract, error } = await supabase
     .from("contracts")
-    .select("id, client_name, client_email")
+    .select("id, client_name, client_email, voided_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -28,7 +28,18 @@ export async function POST(
     return Response.json({ error: "Contract not found." }, { status: 404 });
   }
 
-  const result = await sendSigningLinkEmail(contract);
+  if (contract.voided_at) {
+    return Response.json({ error: "This contract was voided." }, { status: 409 });
+  }
+  if (!contract.client_email) {
+    return Response.json({ error: "This contract has no client email." }, { status: 409 });
+  }
+
+  const result = await sendSigningLinkEmail({
+    id: contract.id,
+    client_name: contract.client_name,
+    client_email: contract.client_email,
+  });
 
   if (!result.ok) {
     console.error("Failed to send signing-link email:", result.error);

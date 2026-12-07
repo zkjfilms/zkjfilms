@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
+import { getDocumentSchema, missingMarkers } from "@/lib/documents/schema";
 
 type Payload = { content: string };
 
@@ -30,6 +31,17 @@ export async function PATCH(
   const payload = parsePayload(rawBody);
   if (!payload) {
     return Response.json({ error: "Invalid request." }, { status: 400 });
+  }
+
+  const schema = getDocumentSchema(type);
+  if (schema) {
+    const missing = missingMarkers(payload.content, schema);
+    if (missing.length > 0) {
+      return Response.json(
+        { error: `Keep these fields in the text: ${missing.map((id) => `{{field:${id}}}`).join(", ")}` },
+        { status: 400 },
+      );
+    }
   }
 
   const supabase = getSupabaseClient();

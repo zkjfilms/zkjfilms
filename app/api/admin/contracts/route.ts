@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { fillTemplate, formatTemplateType } from "@/lib/contracts";
 import { EMAIL_REGEX } from "@/lib/scheduling";
+import { getDocumentSchema, missingMarkers } from "@/lib/documents/schema";
 
 type Payload = {
   templateType: string;
@@ -98,6 +99,17 @@ export async function POST(request: Request) {
     );
   }
 
+  const schema = getDocumentSchema(payload.templateType);
+  if (schema) {
+    const missing = missingMarkers(template.content, schema);
+    if (missing.length > 0) {
+      return Response.json(
+        { error: `The template is missing fields: ${missing.map((id) => `{{field:${id}}}`).join(", ")}. Fix it in Templates first.` },
+        { status: 400 },
+      );
+    }
+  }
+
   // Snapshotted into contract_text at creation time — later edits to the
   // template row never change this already-created contract.
   const contractText = fillTemplate(template.content, {
@@ -114,6 +126,7 @@ export async function POST(request: Request) {
       client_name: payload.clientName,
       client_email: payload.clientEmail,
       contract_text: contractText,
+      ...(schema ? { form_schema: schema } : {}),
     })
     .select()
     .single();

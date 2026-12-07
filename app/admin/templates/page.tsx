@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import TemplateEditor from "./TemplateEditor";
+import { getDocumentSchema } from "@/lib/documents/schema";
 import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
@@ -46,6 +47,7 @@ export default async function AdminTemplatesPage() {
               key={template.template_type}
               templateType={template.template_type}
               initialContent={template.content}
+              requiredMarkers={(getDocumentSchema(template.template_type)?.groups ?? []).map((g) => `{{field:${g.id}}}`)}
             />
           ))}
         </div>
