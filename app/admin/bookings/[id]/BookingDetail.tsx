@@ -52,6 +52,7 @@ export default function BookingDetail({
   // Own open invoice, or one on an earlier booking in the series.
   const hasOpenInvoice = invoices.some((i) => i.status === "open") || payment.kind === "invoiced";
   const inSeries = Boolean(booking.series_id);
+  const hasEmail = Boolean(booking.client_email);
 
   async function copyLink() {
     try {
@@ -107,9 +108,27 @@ export default function BookingDetail({
         <div>
           <dt className={LABEL}>Contact</dt>
           <dd className="mt-1">
-            <a href={`mailto:${booking.client_email}`} className="underline hover:text-accent">
-              {booking.client_email}
-            </a>
+            {booking.client_email ? (
+              <a href={`mailto:${booking.client_email}`} className="underline hover:text-accent">
+                {booking.client_email}
+              </a>
+            ) : (
+              <>
+                <span className="text-muted">No email</span>
+                {active && !editing && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      onClick={() => setEditing(true)}
+                      className="underline hover:text-accent"
+                    >
+                      Add email
+                    </button>
+                  </>
+                )}
+              </>
+            )}
             {booking.client_phone && (
               <>
                 {" · "}
@@ -193,9 +212,18 @@ export default function BookingDetail({
       )}
 
       <div className="flex flex-wrap items-center gap-6">
-        <button type="button" onClick={() => void copyLink()} className={LINK_BUTTON}>
+        {/* With no email on file, this link is how the client gets their
+            details (reschedule/cancel) — so it's the primary action. */}
+        <button
+          type="button"
+          onClick={() => void copyLink()}
+          className={hasEmail ? LINK_BUTTON : BUTTON}
+        >
           {copied ? "Copied" : "Copy client manage link"}
         </button>
+        {!hasEmail && (
+          <span className="text-xs text-muted">No email on file — text or send this link to the client.</span>
+        )}
         {active && !editing && (
           <button type="button" onClick={() => setEditing(true)} className={BUTTON}>
             Edit
@@ -215,18 +243,23 @@ export default function BookingDetail({
             canRecord={!paid && !hasOpenInvoice}
             canClear={paid && booking.payment_method !== "stripe" && booking.amount_paid_cents !== null}
             showInvoice={!paid && !hasOpenInvoice}
+            hasEmail={hasEmail}
             inSeries={inSeries}
           />
 
           <div className="flex flex-wrap items-center gap-6">
-            <button
-              type="button"
-              onClick={() => void resendConfirmation()}
-              disabled={resend === "pending"}
-              className={LINK_BUTTON}
-            >
-              {resend === "pending" ? "Sending…" : "Resend confirmation"}
-            </button>
+            {hasEmail ? (
+              <button
+                type="button"
+                onClick={() => void resendConfirmation()}
+                disabled={resend === "pending"}
+                className={LINK_BUTTON}
+              >
+                {resend === "pending" ? "Sending…" : "Resend confirmation"}
+              </button>
+            ) : (
+              <span className="text-xs text-muted">Add an email to send the confirmation.</span>
+            )}
             {resend === "sent" && <span className="text-xs text-muted">Sent</span>}
             {resend === "failed" && <span className="text-xs text-red-700">Failed to send</span>}
             {!canceling && (
@@ -246,6 +279,7 @@ export default function BookingDetail({
           refundCents={booking.amount_paid_cents ?? typePriceCents}
           hasPaymentIntent={Boolean(booking.payment_intent_id)}
           paidViaInvoice={isPaidViaInvoice(booking)}
+          hasEmail={hasEmail}
           onClose={() => setCanceling(false)}
         />
       )}

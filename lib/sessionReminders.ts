@@ -53,6 +53,8 @@ export async function sendDueSessionReminders(): Promise<{ sent: number; failed:
     .select("id, client_name, client_email, start_time, appointment_types(name, uses_boudoir_reminder)")
     .eq("status", "confirmed")
     .is("reminder_sent_at", null)
+    // Admin-booked clients may have no email — nothing to remind.
+    .not("client_email", "is", null)
     .gt("start_time", new Date().toISOString())
     .lte("start_time", new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString());
 

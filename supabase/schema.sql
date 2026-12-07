@@ -718,3 +718,15 @@ $$;
 
 revoke execute on function reschedule_booking(uuid, timestamptz, timestamptz)
   from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Admin bookings: client email optional (2026-12-07)
+-- The owner can book clients who have no email (they get the manage link
+-- another way). The public booking route still requires an email.
+-- Re-runnable.
+-- ---------------------------------------------------------------------------
+alter table bookings alter column client_email drop not null;
+alter table bookings drop constraint if exists bookings_client_email_source_check;
+alter table bookings add constraint bookings_client_email_source_check
+  check (client_email is not null or source = 'admin');
+notify pgrst, 'reload schema';

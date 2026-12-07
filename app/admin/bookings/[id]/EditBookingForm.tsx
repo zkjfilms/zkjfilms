@@ -23,7 +23,7 @@ export default function EditBookingForm({
   const router = useRouter();
   const init = {
     name: booking.client_name,
-    email: booking.client_email,
+    email: booking.client_email ?? "",
     phone: booking.client_phone ?? "",
     typeId: booking.appointment_type_id,
     date: utcIsoToBusinessDate(booking.start_time),
@@ -70,11 +70,11 @@ export default function EditBookingForm({
   async function submit(force: boolean) {
     setError("");
     const body: Partial<AdminBookingUpdate> & { sendEmail: boolean; force: boolean } = {
-      sendEmail: timeChanged && sendEmail,
+      sendEmail: timeChanged && sendEmail && email.trim().length > 0,
       force,
     };
     if (name.trim() !== init.name) body.clientName = name.trim();
-    if (email.trim() !== init.email) body.clientEmail = email.trim();
+    if (email.trim() !== init.email) body.clientEmail = email.trim() || null;
     if (phone.trim() !== init.phone) body.clientPhone = phone.trim() || null;
     if (typeId !== init.typeId) body.appointmentTypeId = typeId;
     if (timeChanged) body.time = { date, startTime: start, endTime: end };
@@ -136,14 +136,14 @@ export default function EditBookingForm({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="edit-email" className={LABEL}>
-            Email
+            Email (optional)
           </label>
           <input
             id="edit-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            required
+            autoFocus={!init.email}
             className={FIELD}
           />
         </div>
@@ -246,16 +246,21 @@ export default function EditBookingForm({
         />
       </div>
 
-      {timeChanged && (
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <input
-            type="checkbox"
-            checked={sendEmail}
-            onChange={(e) => setSendEmail(e.target.checked)}
-          />
-          Email the client about the new time
-        </label>
-      )}
+      {timeChanged &&
+        (email.trim() ? (
+          <label className="flex items-center gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={sendEmail}
+              onChange={(e) => setSendEmail(e.target.checked)}
+            />
+            Email the client about the new time
+          </label>
+        ) : (
+          <p className="text-sm text-muted">
+            No email on file — let the client know the new time yourself.
+          </p>
+        ))}
 
       {warnings && (
         <ClashWarnings

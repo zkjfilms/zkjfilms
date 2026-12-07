@@ -15,7 +15,8 @@ export type AdminBookingPayload = {
   startTime: string;
   endTime: string;
   clientName: string;
-  clientEmail: string;
+  // Optional for admin bookings — null means "no email on file".
+  clientEmail: string | null;
   clientPhone: string | null;
   notes: string | null;
   internalNotes: string | null;
@@ -26,7 +27,7 @@ export type AdminBookingPayload = {
 };
 export type AdminBookingUpdate = {
   clientName?: string;
-  clientEmail?: string;
+  clientEmail?: string | null;
   clientPhone?: string | null;
   notes?: string | null;
   internalNotes?: string | null;
@@ -119,12 +120,15 @@ export function parseAdminBookingPayload(
   if (!appointmentTypeId) return { error: "Appointment type is required." };
   const clientName = str(body.clientName);
   if (!clientName) return { error: "Client name is required." };
-  const clientEmail = str(body.clientEmail);
-  if (!EMAIL_REGEX.test(clientEmail)) return { error: "Invalid client email." };
+  const clientEmail = optStr(body.clientEmail);
+  if (clientEmail !== null && !EMAIL_REGEX.test(clientEmail))
+    return { error: "Invalid client email." };
   const time = parseTime(body);
   if (isErr(time)) return time;
   const payment = parsePayment(body.payment);
   if (isErr(payment)) return payment;
+  if (payment.kind === "invoice" && clientEmail === null)
+    return { error: "Add the client's email to send an invoice." };
   const repeat = parseRepeat(body.repeat);
   if (repeat !== null && isErr(repeat)) return repeat;
   return {
@@ -137,7 +141,8 @@ export function parseAdminBookingPayload(
     internalNotes: optStr(body.internalNotes),
     payment,
     repeat,
-    sendEmail: body.sendEmail === true,
+    // Nothing to send to without an email.
+    sendEmail: body.sendEmail === true && clientEmail !== null,
     force: body.force === true,
   };
 }
@@ -156,8 +161,8 @@ export function parseAdminBookingUpdate(
     out.clientName = n;
   }
   if ("clientEmail" in body) {
-    const e = str(body.clientEmail);
-    if (!EMAIL_REGEX.test(e)) return { error: "Invalid client email." };
+    const e = optStr(body.clientEmail);
+    if (e !== null && !EMAIL_REGEX.test(e)) return { error: "Invalid client email." };
     out.clientEmail = e;
   }
   if ("clientPhone" in body) out.clientPhone = optStr(body.clientPhone);

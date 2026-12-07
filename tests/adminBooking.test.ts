@@ -44,6 +44,32 @@ describe("parseAdminBookingPayload", () => {
       force: false,
     });
   });
+  it("treats a blank email as no email and never sends to it", () => {
+    for (const clientEmail of ["", "   ", undefined, null]) {
+      const r = parseAdminBookingPayload({ ...valid, clientEmail, sendEmail: true });
+      expect(r).toMatchObject({ clientEmail: null, sendEmail: false });
+    }
+    expect(parseAdminBookingPayload({ ...valid, sendEmail: true })).toMatchObject({
+      clientEmail: "jane@example.com",
+      sendEmail: true,
+    });
+  });
+  it("allows free and paid without an email, but not an invoice", () => {
+    expect(
+      parseAdminBookingPayload({
+        ...valid,
+        clientEmail: "",
+        payment: { kind: "paid", amountCents: 100, method: "cash" },
+      }),
+    ).toMatchObject({ clientEmail: null, payment: { kind: "paid" } });
+    expect(
+      parseAdminBookingPayload({
+        ...valid,
+        clientEmail: "",
+        payment: { kind: "invoice", amountCents: 100, dueDate: null },
+      }),
+    ).toEqual({ error: "Add the client's email to send an invoice." });
+  });
   it("rejects bad input", () => {
     expect(bad({ clientName: "" })).toBe(true);
     expect(bad({ clientEmail: "nope" })).toBe(true);
@@ -105,6 +131,9 @@ describe("parseAdminBookingUpdate", () => {
   });
   it("validates fields", () => {
     expect("error" in parseAdminBookingUpdate({ clientEmail: "bad" })).toBe(true);
+    expect(parseAdminBookingUpdate({ clientEmail: "" })).toMatchObject({ clientEmail: null });
+    expect(parseAdminBookingUpdate({ clientEmail: " a@b.co " })).toMatchObject({ clientEmail: "a@b.co" });
+    expect(parseAdminBookingUpdate({})).not.toHaveProperty("clientEmail");
     expect("error" in parseAdminBookingUpdate({ clientName: "" })).toBe(true);
     expect(parseAdminBookingUpdate({ clientPhone: "" })).toMatchObject({ clientPhone: null });
   });

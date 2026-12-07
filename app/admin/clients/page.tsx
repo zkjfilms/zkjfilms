@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
+import { clientKey } from "@/lib/clientDirectory";
 import ClientDirectoryList, { type ClientBookingRow } from "./ClientDirectoryList";
 import { requireAdmin } from "@/lib/adminAccess";
 
@@ -10,7 +11,7 @@ export function generateMetadata(): Metadata {
 type BookingRow = {
   id: string;
   client_name: string;
-  client_email: string;
+  client_email: string | null;
   client_phone: string | null;
   start_time: string;
   amount_paid_cents: number | null;
@@ -38,7 +39,7 @@ export default async function AdminClientsPage() {
     console.error("bookings list for client directory failed:", error);
   }
 
-  const clientsByEmail = new Map<string, ClientBookingRow>();
+  const clientsByKey = new Map<string, ClientBookingRow>();
   for (const row of (bookings ?? []) as BookingRow[]) {
     const booking = {
       id: row.id,
@@ -46,9 +47,11 @@ export default async function AdminClientsPage() {
       startTime: row.start_time,
       amountPaidCents: row.amount_paid_cents,
     };
-    const existing = clientsByEmail.get(row.client_email);
+    const key = clientKey(row.client_name, row.client_email);
+    const existing = clientsByKey.get(key);
     if (!existing) {
-      clientsByEmail.set(row.client_email, {
+      clientsByKey.set(key, {
+        key,
         email: row.client_email,
         name: row.client_name,
         phone: row.client_phone,
@@ -64,12 +67,12 @@ export default async function AdminClientsPage() {
     existing.totalPaidCents += row.amount_paid_cents ?? 0;
     existing.bookings.push(booking);
     // Rows are already ordered newest-first, so the first time we see a
-    // given email is its most recent booking — keep that name/phone.
+    // given client is their most recent booking — keep that name/phone.
     if (row.start_time < existing.firstBooking) {
       existing.firstBooking = row.start_time;
     }
   }
-  const clients = Array.from(clientsByEmail.values()).sort(
+  const clients = Array.from(clientsByKey.values()).sort(
     (a, b) => new Date(b.lastBooking).getTime() - new Date(a.lastBooking).getTime(),
   );
 

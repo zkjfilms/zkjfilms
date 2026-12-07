@@ -61,6 +61,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (booking.status !== "confirmed") {
     return Response.json({ error: "Only confirmed bookings can be invoiced." }, { status: 409 });
   }
+  if (!booking.client_email) {
+    return Response.json({ error: "Add the client's email to send an invoice." }, { status: 409 });
+  }
   if (booking.amount_paid_cents) {
     return Response.json({ error: "This booking is already paid." }, { status: 409 });
   }

@@ -18,6 +18,7 @@ export default function PaymentPanel({
   canRecord,
   canClear,
   showInvoice,
+  hasEmail,
   inSeries,
 }: {
   id: string;
@@ -25,6 +26,7 @@ export default function PaymentPanel({
   canRecord: boolean; // unpaid and no open invoice (own or series)
   canClear: boolean; // paid with a non-Stripe method
   showInvoice: boolean; // unpaid and no open invoice
+  hasEmail: boolean; // Stripe invoices go to the client's email
   inSeries: boolean;
 }) {
   const router = useRouter();
@@ -156,7 +158,11 @@ export default function PaymentPanel({
         </button>
       )}
 
-      {showInvoice && (
+      {showInvoice && !hasEmail && (
+        <p className="text-sm text-muted">Add the client&apos;s email to send an invoice.</p>
+      )}
+
+      {showInvoice && hasEmail && (
         <div className="space-y-3">
           <p className={LABEL}>Send invoice</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

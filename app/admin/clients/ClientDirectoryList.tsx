@@ -12,7 +12,8 @@ export type ClientBooking = {
 };
 
 export type ClientBookingRow = {
-  email: string;
+  key: string; // clientKey(): email, or name when booked without one
+  email: string | null;
   name: string;
   phone: string | null;
   bookingCount: number;
@@ -23,7 +24,8 @@ export type ClientBookingRow = {
 };
 
 function bookAgainHref(client: ClientBookingRow): string {
-  const params = new URLSearchParams({ name: client.name, email: client.email });
+  const params = new URLSearchParams({ name: client.name });
+  if (client.email) params.set("email", client.email);
   if (client.phone) params.set("phone", client.phone);
   return `/admin/bookings/new?${params.toString()}`;
 }
@@ -36,9 +38,13 @@ function ClientRow({ client }: { client: ClientBookingRow }) {
       <tr className="border-b border-border/60 align-top">
         <td className="py-3 pr-4 text-foreground">{client.name}</td>
         <td className="py-3 pr-4 text-muted">
-          <a href={`mailto:${client.email}`} className="hover:text-foreground hover:underline">
-            {client.email}
-          </a>
+          {client.email ? (
+            <a href={`mailto:${client.email}`} className="hover:text-foreground hover:underline">
+              {client.email}
+            </a>
+          ) : (
+            "No email"
+          )}
         </td>
         <td className="py-3 pr-4 text-muted">{client.phone ?? "—"}</td>
         <td className="py-3 pr-4 text-muted">{client.bookingCount}</td>
@@ -103,7 +109,7 @@ export default function ClientDirectoryList({ clients }: { clients: ClientBookin
         </thead>
         <tbody>
           {clients.map((client) => (
-            <ClientRow key={client.email} client={client} />
+            <ClientRow key={client.key} client={client} />
           ))}
         </tbody>
       </table>

@@ -9,7 +9,7 @@ import { STUDIO_ADDRESS } from "@/lib/seo";
 type BookingOption = {
   id: string;
   client_name: string;
-  client_email: string;
+  client_email: string | null;
   client_phone: string | null;
   start_time: string;
   end_time: string;
@@ -60,7 +60,7 @@ export default function InvoiceForm({
   const filteredBookings = bookings.filter((b) => {
     const q = bookingSearch.trim().toLowerCase();
     if (!q) return true;
-    return b.client_name.toLowerCase().includes(q) || b.client_email.toLowerCase().includes(q);
+    return b.client_name.toLowerCase().includes(q) || (b.client_email ?? "").toLowerCase().includes(q);
   });
 
   // "Link existing": selecting a booking fills in what's already known about
@@ -80,7 +80,7 @@ export default function InvoiceForm({
     const booking = bookingMode === "existing" ? bookings.find((b) => b.id === existingKey) : undefined;
     if (booking) {
       setClientName(booking.client_name);
-      setClientEmail(booking.client_email);
+      setClientEmail(booking.client_email ?? "");
       setPhone(booking.client_phone ?? "");
       // The linked booking's date goes on line 1 so it still shows on the
       // invoice — label only; the booking itself already exists.

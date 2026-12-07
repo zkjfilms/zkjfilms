@@ -12,6 +12,7 @@ export default function CancelPanel({
   refundCents,
   hasPaymentIntent,
   paidViaInvoice,
+  hasEmail,
   onClose,
 }: {
   id: string;
@@ -19,10 +20,11 @@ export default function CancelPanel({
   refundCents: number | null;
   hasPaymentIntent: boolean;
   paidViaInvoice: boolean;
+  hasEmail: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const [sendEmail, setSendEmail] = useState(true);
+  const [sendEmail, setSendEmail] = useState(hasEmail);
   const [refund, setRefund] = useState(true);
   const [series, setSeries] = useState(false);
   const [pending, setPending] = useState(false);
@@ -86,14 +88,18 @@ export default function CancelPanel({
   return (
     <div className="space-y-4 border border-accent p-4">
       <p className="text-xs uppercase tracking-[0.15em] text-foreground">Cancel booking</p>
-      <label className="flex items-center gap-2 text-sm text-foreground">
-        <input
-          type="checkbox"
-          checked={sendEmail}
-          onChange={(e) => setSendEmail(e.target.checked)}
-        />
-        Email the client
-      </label>
+      {hasEmail ? (
+        <label className="flex items-center gap-2 text-sm text-foreground">
+          <input
+            type="checkbox"
+            checked={sendEmail}
+            onChange={(e) => setSendEmail(e.target.checked)}
+          />
+          Email the client
+        </label>
+      ) : (
+        <p className="text-sm text-muted">No email on file — let the client know yourself.</p>
+      )}
       {hasPaymentIntent && (
         <label className="flex items-center gap-2 text-sm text-foreground">
           <input

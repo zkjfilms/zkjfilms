@@ -21,26 +21,37 @@ const OPTIONS: { value: PaymentKind; label: string }[] = [
 export default function PaymentFields({
   value,
   onChange,
+  invoiceDisabledReason = null,
 }: {
   value: PaymentState;
   onChange: (next: PaymentState) => void;
+  // Set when an invoice can't be sent (no client email); greys the option out.
+  invoiceDisabledReason?: string | null;
 }) {
   const set = (patch: Partial<PaymentState>) => onChange({ ...value, ...patch });
   return (
     <fieldset>
       <legend className={LABEL}>Payment</legend>
       <div className="mt-2 flex flex-wrap gap-6">
-        {OPTIONS.map((o) => (
-          <label key={o.value} className="flex items-center gap-2 text-sm text-foreground">
-            <input
-              type="radio"
-              name="payment"
-              checked={value.kind === o.value}
-              onChange={() => set({ kind: o.value })}
-            />
-            {o.label}
-          </label>
-        ))}
+        {OPTIONS.map((o) => {
+          const disabled = o.value === "invoice" && invoiceDisabledReason !== null;
+          return (
+            <label
+              key={o.value}
+              className={`flex items-center gap-2 text-sm ${disabled ? "text-muted" : "text-foreground"}`}
+            >
+              <input
+                type="radio"
+                name="payment"
+                checked={value.kind === o.value}
+                disabled={disabled}
+                onChange={() => set({ kind: o.value })}
+              />
+              {o.label}
+              {disabled && <span className="text-xs">({invoiceDisabledReason})</span>}
+            </label>
+          );
+        })}
       </div>
       {value.kind !== "free" && (
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">

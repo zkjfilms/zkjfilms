@@ -101,10 +101,10 @@ export default function NotifyClientPanel({
           <div className="absolute z-10 mt-1 w-full border border-border bg-background">
             {matches.map((client) => (
               <button
-                key={client.email}
+                key={`${client.name}|${client.email}`}
                 type="button"
                 onClick={() => {
-                  setEmail(client.email);
+                  setEmail(client.email ?? "");
                   setNameQuery("");
                 }}
                 className="block w-full px-4 py-2 text-left text-sm text-foreground hover:bg-surface"

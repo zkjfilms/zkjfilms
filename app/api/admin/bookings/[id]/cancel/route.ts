@@ -101,7 +101,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
     }
 
-    if (sendEmail) {
+    if (sendEmail && target.client_email) {
       try {
         const result = await sendBookingCanceledEmail({ booking: target, refundedCents });
         if (result.ok) emailsSent += 1;

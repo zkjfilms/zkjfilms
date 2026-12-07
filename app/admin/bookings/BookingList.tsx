@@ -9,7 +9,7 @@ import { AdminBadge, PaymentBadge, RepeatsBadge } from "./PaymentBadge";
 type Row = {
   id: string;
   client_name: string;
-  client_email: string;
+  client_email: string | null;
   start_time: string;
   end_time: string;
   status: string;
@@ -188,7 +188,7 @@ export default function BookingList({
                 </p>
                 <p className="mt-1 text-sm text-foreground">
                   {b.client_name}{" "}
-                  <span className="text-muted">{b.client_email}</span>
+                  <span className="text-muted">{b.client_email ?? "No email"}</span>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">

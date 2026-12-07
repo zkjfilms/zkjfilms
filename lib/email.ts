@@ -14,12 +14,16 @@ const FROM_ADDRESS = `${BUSINESS.name} <${BUSINESS.email}>`;
 
 type Attachment = { filename: string; content: string; contentType: string };
 
+export const NO_EMAIL_ON_FILE = "No email on file.";
+
 async function sendClientEmail(params: {
-  to: string;
+  // Admin-booked clients may have no email; every send no-ops cleanly then.
+  to: string | null;
   subject: string;
   content: EmailContent;
   attachments?: Attachment[];
 }): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!params.to) return { ok: false, error: NO_EMAIL_ON_FILE };
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { ok: false, error: "RESEND_API_KEY is not set." };
 
@@ -92,7 +96,7 @@ export async function sendSigningLinkEmail(contract: {
 
 export type BookingForEmail = {
   client_name: string;
-  client_email: string;
+  client_email: string | null;
   start_time: string;
   end_time: string;
   booking_token: string;

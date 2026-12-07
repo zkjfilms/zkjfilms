@@ -65,7 +65,8 @@ export default async function AdminGalleryDetailPage({
     imagesError = true;
   }
 
-  const directory = await getConfirmedBookingClients(supabase);
+  // Notifying needs an email — leave out clients booked without one.
+  const directory = (await getConfirmedBookingClients(supabase)).filter((c) => c.email);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-16 sm:px-10">

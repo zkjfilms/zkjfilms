@@ -111,13 +111,13 @@ export default function AdminBookingForm({
           .filter(
             (c) =>
               c.name.toLowerCase().includes(needle) ||
-              c.email.toLowerCase().includes(needle),
+              (c.email ?? "").toLowerCase().includes(needle),
           )
           .slice(0, 8);
 
   function pickClient(c: DirectoryClient) {
     setName(c.name);
-    setEmail(c.email);
+    setEmail(c.email ?? "");
     setPhone(c.phone ?? "");
     setShowSuggestions(false);
   }
@@ -139,6 +139,8 @@ export default function AdminBookingForm({
     recomputeEnd(value, typeId);
   }
 
+  const hasEmail = email.trim().length > 0;
+
   const repeat: RepeatInput | null = repeatOn ? { every, count } : null;
   const previewDates =
     repeatOn && date && count >= 2 && count <= 12
@@ -152,6 +154,7 @@ export default function AdminBookingForm({
       return "Enter a valid payment amount.";
     if (payment.kind === "paid")
       return { kind: "paid", amountCents, method: payment.method };
+    if (!hasEmail) return "Add the client's email to send an invoice.";
     return { kind: "invoice", amountCents, dueDate: payment.dueDate || null };
   }
 
@@ -168,13 +171,13 @@ export default function AdminBookingForm({
       startTime: start,
       endTime: end,
       clientName: name.trim(),
-      clientEmail: email.trim(),
+      clientEmail: email.trim() || null,
       clientPhone: phone.trim() || null,
       notes: notes.trim() || null,
       internalNotes: internalNotes.trim() || null,
       payment: paymentInput,
       repeat,
-      sendEmail,
+      sendEmail: sendEmail && hasEmail,
       force,
     };
 
@@ -203,11 +206,11 @@ export default function AdminBookingForm({
         invoiceUrl: data.invoiceUrl ?? null,
         invoiceError: data.invoiceError ?? null,
         name: payload.clientName,
-        email: payload.clientEmail,
+        email: payload.clientEmail ?? "",
         phone: payload.clientPhone ?? "",
         firstDate: date,
         count: data.bookingIds.length,
-        sentEmailRequested: sendEmail,
+        sentEmailRequested: payload.sendEmail,
         invoiceRequested: payment.kind === "invoice",
       });
     } catch {
@@ -244,10 +247,8 @@ export default function AdminBookingForm({
   }
 
   if (result) {
-    const another = new URLSearchParams({
-      name: result.name,
-      email: result.email,
-    });
+    const another = new URLSearchParams({ name: result.name });
+    if (result.email) another.set("email", result.email);
     if (result.phone) another.set("phone", result.phone);
     const when = formatBusinessDate(
       `${result.firstDate}T12:00:00Z`,
@@ -261,7 +262,9 @@ export default function AdminBookingForm({
         <p className="text-sm text-muted">
           {result.emailSent
             ? "Confirmation email sent"
-            : result.sentEmailRequested
+            : !result.email
+              ? "No email on file — share the client's manage link from the booking page"
+              : result.sentEmailRequested
               ? "Confirmation email not sent"
               : "Confirmation email not sent (not requested)"}
         </p>
@@ -327,14 +330,15 @@ export default function AdminBookingForm({
         {showSuggestions && suggestions.length > 0 && (
           <ul className="absolute z-10 mt-1 w-full border border-border bg-background">
             {suggestions.map((c) => (
-              <li key={c.email}>
+              <li key={`${c.name}|${c.email ?? ""}`}>
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pickClient(c)}
                   className="block w-full px-3 py-2 text-left text-sm text-foreground hover:bg-foreground/[0.05]"
                 >
-                  {c.name} <span className="text-muted">{c.email}</span>
+                  {c.name}{" "}
+                  <span className="text-muted">{c.email ?? "no email"}</span>
                 </button>
               </li>
             ))}
@@ -345,14 +349,13 @@ export default function AdminBookingForm({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="client-email" className={LABEL}>
-            Email
+            Email (optional)
           </label>
           <input
             id="client-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            required
             className={FIELD}
           />
         </div>
@@ -437,7 +440,11 @@ export default function AdminBookingForm({
         </div>
       </div>
 
-      <PaymentFields value={payment} onChange={setPayment} />
+      <PaymentFields
+        value={payment}
+        onChange={setPayment}
+        invoiceDisabledReason={hasEmail ? null : "Needs the client's email"}
+      />
 
       <div>
         <label className="flex items-center gap-2 text-sm text-foreground">
@@ -517,14 +524,24 @@ export default function AdminBookingForm({
         />
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-foreground">
-        <input
-          type="checkbox"
-          checked={sendEmail}
-          onChange={(e) => setSendEmail(e.target.checked)}
-        />
-        Send confirmation email
-      </label>
+      <div>
+        <label
+          className={`flex items-center gap-2 text-sm ${hasEmail ? "text-foreground" : "text-muted"}`}
+        >
+          <input
+            type="checkbox"
+            checked={sendEmail && hasEmail}
+            disabled={!hasEmail}
+            onChange={(e) => setSendEmail(e.target.checked)}
+          />
+          Send confirmation email
+        </label>
+        {!hasEmail && (
+          <p className="mt-1 text-xs text-muted">
+            No email — share the client&apos;s manage link from the booking page instead.
+          </p>
+        )}
+      </div>
 
       {warnings && (
         <ClashWarnings

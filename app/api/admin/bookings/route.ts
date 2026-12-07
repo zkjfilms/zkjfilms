@@ -130,7 +130,8 @@ export async function POST(request: Request) {
 
   let invoiceUrl: string | null = null;
   let invoiceError: string | null = null;
-  if (payload.payment.kind === "invoice") {
+  // The parser rejects an invoice without an email; the check narrows the type.
+  if (payload.payment.kind === "invoice" && payload.clientEmail) {
     const result = await invoiceAdminBookings({
       bookings: created.map((b) => ({
         id: b.id,
@@ -149,7 +150,7 @@ export async function POST(request: Request) {
   }
 
   let emailSent = false;
-  if (payload.sendEmail) {
+  if (payload.sendEmail && payload.clientEmail) {
     try {
       const result = await sendAdminBookingsConfirmedEmail({
         clientName: payload.clientName,
@@ -194,7 +195,7 @@ export async function POST(request: Request) {
 type AdminBookingListRow = {
   id: string;
   client_name: string;
-  client_email: string;
+  client_email: string | null;
   start_time: string;
   end_time: string;
   status: string;

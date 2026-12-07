@@ -166,7 +166,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   let emailSent = false;
-  if (timeChanged && body.sendEmail) {
+  if (timeChanged && body.sendEmail && updated.client_email) {
     try {
       const result = await sendBookingRescheduledEmail(updated);
       emailSent = result.ok;

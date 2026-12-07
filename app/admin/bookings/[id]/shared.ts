@@ -9,7 +9,7 @@ export type TypeOption = {
 export type DetailBooking = {
   id: string;
   client_name: string;
-  client_email: string;
+  client_email: string | null;
   client_phone: string | null;
   notes: string | null;
   internal_notes: string | null;

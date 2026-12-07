@@ -20,6 +20,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (booking.status !== "confirmed") {
     return Response.json({ error: "Only confirmed bookings can be re-sent." }, { status: 409 });
   }
+  if (!booking.client_email) {
+    return Response.json({ error: "Add the client's email first." }, { status: 409 });
+  }
 
   let result: { ok: true } | { ok: false; error: string };
   try {
