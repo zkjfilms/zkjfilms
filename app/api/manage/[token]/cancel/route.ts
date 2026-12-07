@@ -28,7 +28,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
 
   const { error: updateError } = await supabase
     .from("bookings")
-    .update({ status: "canceled" })
+    .update({ status: "canceled", canceled_at: new Date().toISOString() })
     .eq("id", booking.id)
     .eq("status", "confirmed");
   if (updateError) {

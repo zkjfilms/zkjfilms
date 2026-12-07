@@ -1,0 +1,85 @@
+import { getSupabaseClient } from "@/lib/supabase";
+import {
+  resolveHoursForDate,
+  businessDayUtcBounds,
+  businessLocalToUtcIso,
+  type AvailabilityRule,
+  type AvailabilityOverride,
+} from "@/lib/scheduling";
+import type { ClashBooking } from "@/lib/adminBookingClashes";
+
+// Minutes since business-local midnight of `date`. Computed from the real
+// UTC instant of local midnight, so DST-change days (23/25 hours) are exact.
+export function toLocalMinutes(utcIso: string, date: string): number {
+  const midnight = Date.parse(businessLocalToUtcIso(date, "00:00"));
+  return Math.round((Date.parse(utcIso) - midnight) / 60000);
+}
+
+// Everything the admin clash check needs for one business-local day.
+// Throws on any query error: an empty result from a failed read would look
+// like "everything is free".
+export async function loadDayContext(date: string): Promise<{
+  hours: { startTime: string; endTime: string } | null;
+  blockedTimes: { startTime: string; endTime: string; reason: string | null }[];
+  busyBlocks: { startMinutes: number; endMinutes: number }[];
+  bookings: ClashBooking[];
+}> {
+  const supabase = getSupabaseClient();
+  const { startUtc, endUtc } = businessDayUtcBounds(date);
+
+  const [rules, overrides, blocked, bookings, busy] = await Promise.all([
+    supabase.from("availability_rules").select("day_of_week, start_time, end_time"),
+    supabase
+      .from("availability_overrides")
+      .select("date, start_time, end_time, is_closed")
+      .eq("date", date),
+    supabase.from("blocked_times").select("start_time, end_time, reason").eq("date", date),
+    supabase
+      .from("bookings")
+      .select("id, client_name, start_time, end_time, status, pending_expires_at")
+      .gte("start_time", startUtc)
+      .lt("start_time", endUtc)
+      .in("status", ["pending", "confirmed"]),
+    supabase
+      .from("google_busy_blocks_cache")
+      .select("start_time, end_time")
+      .gte("start_time", startUtc)
+      .lt("start_time", endUtc),
+  ]);
+  for (const r of [rules, overrides, blocked, bookings, busy]) {
+    if (r.error) throw r.error;
+  }
+
+  const rulesShaped: AvailabilityRule[] = (rules.data ?? []).map((r) => ({
+    dayOfWeek: r.day_of_week,
+    startTime: r.start_time,
+    endTime: r.end_time,
+  }));
+  const overridesShaped: AvailabilityOverride[] = (overrides.data ?? []).map((o) => ({
+    date: o.date,
+    startTime: o.start_time,
+    endTime: o.end_time,
+    isClosed: o.is_closed,
+  }));
+
+  return {
+    hours: resolveHoursForDate(date, rulesShaped, overridesShaped),
+    blockedTimes: (blocked.data ?? []).map((b) => ({
+      startTime: b.start_time,
+      endTime: b.end_time,
+      reason: b.reason ?? null,
+    })),
+    busyBlocks: (busy.data ?? []).map((b) => ({
+      startMinutes: toLocalMinutes(b.start_time, date),
+      endMinutes: toLocalMinutes(b.end_time, date),
+    })),
+    bookings: (bookings.data ?? []).map((b) => ({
+      id: b.id,
+      clientName: b.client_name,
+      startMinutes: toLocalMinutes(b.start_time, date),
+      endMinutes: toLocalMinutes(b.end_time, date),
+      status: b.status,
+      pendingExpiresAt: b.pending_expires_at ?? null,
+    })),
+  };
+}

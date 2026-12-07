@@ -167,6 +167,17 @@ export async function handleInvoicePaid(invoice: Stripe.Invoice): Promise<{ retr
     return { retry: false };
   }
 
+  // Record payment on an admin-invoiced booking. The `.is(null)` guard makes
+  // a redelivered event a no-op.
+  if (data.booking_id) {
+    const { error: payError } = await supabase
+      .from("bookings")
+      .update({ amount_paid_cents: invoice.amount_paid, payment_method: "stripe" })
+      .eq("id", data.booking_id)
+      .is("amount_paid_cents", null);
+    if (payError) console.error("Failed to record invoice payment on booking:", payError);
+  }
+
   // Bookings deferred until payment ride along in this invoice's Stripe
   // metadata (see lib/invoices.ts's createInvoice): one per dated line item
   // with a start time and appointment type. The pendingBooking* keys are the
