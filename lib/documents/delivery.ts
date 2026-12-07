@@ -143,7 +143,19 @@ export async function ensureBookingDocument(bookingId: string): Promise<Document
     return null;
   }
   const existing = await findActivePrimary(booking, documentType);
-  if (existing) return existing;
+  if (existing) {
+    // An email added to the booking after the document was created.
+    if (!existing.client_email && !existing.signed && booking.client_email) {
+      const { error } = await getSupabaseClient()
+        .from("contracts")
+        .update({ client_email: booking.client_email })
+        .eq("id", existing.id)
+        .eq("signed", false);
+      if (error) console.error("document delivery: failed to backfill client_email:", error);
+      else return { ...existing, client_email: booking.client_email };
+    }
+    return existing;
+  }
 
   const result = await insertDocument(booking, documentType, schema, "primary", booking.client_name, booking.client_email);
   if (result.ok) return result.row;
