@@ -42,7 +42,12 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
 
   const { data: booking, error } = await supabase
     .from("bookings")
-    .select("*, appointment_types(name, duration_minutes)")
+    // Only what the client's page shows. This row is serialized into the
+    // page sent to the browser, so never select("*") here — internal
+    // notes, payment and calendar ids must stay server-side.
+    .select(
+      "id, booking_token, appointment_type_id, start_time, end_time, notes, status, appointment_types(name, duration_minutes)",
+    )
     .eq("booking_token", token)
     .in("status", ["confirmed", "pending"])
     .maybeSingle();
@@ -57,5 +62,23 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
   const noticeHours = limits?.cancel_reschedule_notice_hours ?? 24;
   const withinWindow = isWithinNoticeWindow(booking.start_time, noticeHours);
 
-  return <ManageBooking booking={booking} withinWindow={withinWindow} />;
+  const appointmentType = Array.isArray(booking.appointment_types)
+    ? (booking.appointment_types[0] ?? null)
+    : booking.appointment_types;
+  return (
+    <ManageBooking
+      booking={{
+        id: booking.id,
+        booking_token: booking.booking_token,
+        appointment_type_id: booking.appointment_type_id,
+        start_time: booking.start_time,
+        end_time: booking.end_time,
+        notes: booking.notes,
+        appointment_types: appointmentType
+          ? { name: appointmentType.name, duration_minutes: appointmentType.duration_minutes }
+          : null,
+      }}
+      withinWindow={withinWindow}
+    />
+  );
 }
