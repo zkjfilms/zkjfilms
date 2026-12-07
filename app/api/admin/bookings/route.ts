@@ -2,6 +2,9 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   parseAdminBookingPayload,
+  timeToMinutes,
+  isRealDate,
+  isRealTime,
   seriesDates,
   paymentStatus,
   type PaymentStatus,
@@ -17,22 +20,6 @@ import { businessLocalToUtcIso } from "@/lib/scheduling";
 
 const PAGE_SIZE = 50;
 const INVALID_TIME = "Please enter a valid date and time.";
-
-function timeToMinutes(t: string): number {
-  const [h, m] = t.split(":");
-  return Number(h) * 60 + Number(m);
-}
-
-function isRealDate(date: string): boolean {
-  const [y, m, d] = date.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
-
-function isRealTime(t: string): boolean {
-  const [h, m] = t.split(":").map(Number);
-  return h <= 23 && m <= 59;
-}
 
 export async function POST(request: Request) {
   if (!(await requireAdmin())) {

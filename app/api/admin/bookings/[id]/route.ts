@@ -1,0 +1,171 @@
+import { requireAdmin } from "@/lib/adminAccess";
+import { getSupabaseClient } from "@/lib/supabase";
+import { isRealDate, isRealTime, parseAdminBookingUpdate, timeToMinutes } from "@/lib/adminBooking";
+import { findAdminBookingClashes } from "@/lib/adminBookingClashes";
+import { loadDayContext } from "@/lib/adminBookingQuery";
+import { sendBookingRescheduledEmail } from "@/lib/email";
+import { deleteGoogleCalendarEvent, pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
+import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
+import { businessLocalToUtcIso, utcIsoToBusinessDate } from "@/lib/scheduling";
+
+const INVALID_TIME = "Please enter a valid date and time.";
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await requireAdmin())) {
+    return Response.json({ error: "Unauthorized." }, { status: 401 });
+  }
+  const { id } = await params;
+
+  const body = parseAdminBookingUpdate(await request.json().catch(() => null));
+  if ("error" in body) {
+    return Response.json({ error: body.error }, { status: 400 });
+  }
+  if (body.time && (!isRealDate(body.time.date) || !isRealTime(body.time.startTime) || !isRealTime(body.time.endTime))) {
+    return Response.json({ error: INVALID_TIME }, { status: 400 });
+  }
+
+  const supabase = getSupabaseClient();
+  const { data: booking, error: loadError } = await supabase
+    .from("bookings")
+    .select("*, appointment_types(name, duration_minutes)")
+    .eq("id", id)
+    .maybeSingle();
+  if (loadError || !booking) {
+    return Response.json({ error: "Booking not found." }, { status: 404 });
+  }
+  if (booking.status !== "confirmed") {
+    return Response.json({ error: "Only confirmed bookings can be edited." }, { status: 409 });
+  }
+  if (body.payment === null && booking.payment_method === "stripe") {
+    return Response.json({ error: "Stripe payments can't be cleared here." }, { status: 400 });
+  }
+
+  if (body.appointmentTypeId) {
+    const { data: type } = await supabase
+      .from("appointment_types")
+      .select("id")
+      .eq("id", body.appointmentTypeId)
+      .maybeSingle();
+    if (!type) {
+      return Response.json({ error: "Appointment type not found." }, { status: 404 });
+    }
+  }
+
+  if (body.time) {
+    let ctx: Awaited<ReturnType<typeof loadDayContext>>;
+    try {
+      ctx = await loadDayContext(body.time.date);
+    } catch (err) {
+      console.error("admin booking day context failed:", err);
+      return Response.json({ error: "Couldn't check availability." }, { status: 500 });
+    }
+    const result = findAdminBookingClashes({
+      startMinutes: timeToMinutes(body.time.startTime),
+      endMinutes: timeToMinutes(body.time.endTime),
+      ...ctx,
+      ignoreBookingId: id,
+      now: new Date(),
+    });
+    if (result.conflicts.length > 0) {
+      const list = result.conflicts
+        .map((c) => `${c.clientName}'s booking (${c.timeRange})`)
+        .join(", ");
+      return Response.json({ error: `That time overlaps ${list}.`, conflicts: result.conflicts }, { status: 409 });
+    }
+    if (result.warnings.length > 0 && !body.force) {
+      return Response.json(
+        { needsConfirmation: true, warnings: [{ date: body.time.date, warnings: result.warnings }] },
+        { status: 409 },
+      );
+    }
+  }
+
+  const update: Record<string, unknown> = {};
+  if (body.clientName !== undefined) update.client_name = body.clientName;
+  if (body.clientEmail !== undefined) update.client_email = body.clientEmail;
+  if (body.clientPhone !== undefined) update.client_phone = body.clientPhone;
+  if (body.notes !== undefined) update.notes = body.notes;
+  if (body.internalNotes !== undefined) update.internal_notes = body.internalNotes;
+  if (body.appointmentTypeId !== undefined) update.appointment_type_id = body.appointmentTypeId;
+  if (body.time) {
+    update.start_time = businessLocalToUtcIso(body.time.date, body.time.startTime);
+    update.end_time = businessLocalToUtcIso(body.time.date, body.time.endTime);
+  }
+  if (body.payment === null) {
+    update.amount_paid_cents = null;
+    update.payment_method = null;
+  } else if (body.payment) {
+    update.amount_paid_cents = body.payment.amountCents;
+    update.payment_method = body.payment.method;
+  }
+
+  if (Object.keys(update).length === 0) {
+    return Response.json({ ok: true, booking, emailSent: false });
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from("bookings")
+    .update(update)
+    .eq("id", id)
+    .eq("status", "confirmed")
+    .select("*, appointment_types(name)")
+    .maybeSingle();
+  if (updateError || !updated) {
+    if (updateError?.code === "23P01") {
+      return Response.json(
+        { error: "That time was just booked by someone else. Pick another time." },
+        { status: 409 },
+      );
+    }
+    if (!updateError) {
+      return Response.json({ error: "Only confirmed bookings can be edited." }, { status: 409 });
+    }
+    console.error("admin booking update failed:", updateError);
+    return Response.json({ error: "Something went wrong." }, { status: 500 });
+  }
+
+  const timeChanged = Boolean(body.time);
+  const calendarRelevant =
+    timeChanged ||
+    (body.appointmentTypeId !== undefined && body.appointmentTypeId !== booking.appointment_type_id) ||
+    (body.clientName !== undefined && body.clientName !== booking.client_name);
+
+  if (calendarRelevant) {
+    try {
+      if (booking.google_event_id) await deleteGoogleCalendarEvent(booking.google_event_id);
+    } catch (err) {
+      console.error(`Google Calendar delete failed for booking ${id}:`, err);
+    }
+    try {
+      const eventId = await pushBookingToGoogleCalendar(updated);
+      if (eventId) {
+        await supabase.from("bookings").update({ google_event_id: eventId }).eq("id", id);
+      }
+    } catch (err) {
+      console.error(`Google Calendar push failed for booking ${id}:`, err);
+    }
+  }
+
+  let emailSent = false;
+  if (timeChanged && body.sendEmail) {
+    try {
+      const result = await sendBookingRescheduledEmail(updated);
+      emailSent = result.ok;
+      if (!result.ok) console.error("Reschedule email failed:", result.error);
+    } catch (err) {
+      console.error("Reschedule email failed:", err);
+    }
+  }
+
+  const oldDate = utcIsoToBusinessDate(booking.start_time);
+  const newDate = utcIsoToBusinessDate(updated.start_time);
+  for (const d of new Set([oldDate, newDate])) {
+    try {
+      await broadcastBookingChange({ date: d });
+    } catch (err) {
+      console.error("Booking broadcast failed:", err);
+    }
+  }
+
+  return Response.json({ ok: true, booking: updated, emailSent });
+}

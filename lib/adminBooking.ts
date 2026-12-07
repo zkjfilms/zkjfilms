@@ -226,3 +226,19 @@ export function paymentStatus(
   if (open) return { kind: "invoiced", url: open.hosted_invoice_url };
   return { kind: "free" };
 }
+
+export function timeToMinutes(t: string): number {
+  const [h, m] = t.split(":");
+  return Number(h) * 60 + Number(m);
+}
+
+export function isRealDate(date: string): boolean {
+  const [y, m, d] = date.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export function isRealTime(t: string): boolean {
+  const [h, m] = t.split(":").map(Number);
+  return h <= 23 && m <= 59;
+}
