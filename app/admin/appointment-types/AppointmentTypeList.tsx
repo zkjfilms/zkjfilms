@@ -17,6 +17,7 @@ export type AppointmentType = {
   uses_boudoir_reminder: boolean;
   is_public: boolean;
   color: string;
+  booking_document: string | null;
   active: boolean;
   sort_order: number;
   created_at: string;
@@ -169,6 +170,11 @@ export default function AppointmentTypeList({
                       {!appointmentType.is_public && (
                         <span className="ml-2 text-xs uppercase tracking-[0.15em] text-accent">
                           Private
+                        </span>
+                      )}
+                      {appointmentType.booking_document === "model_release" && (
+                        <span className="ml-2 text-xs uppercase tracking-[0.15em] text-accent">
+                          Model release
                         </span>
                       )}
                     </p>

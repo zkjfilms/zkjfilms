@@ -21,23 +21,36 @@ type ContractRow = {
   appointment_date: string | null;
   email_sent: boolean;
   created_at: string;
+  booking_id: string | null;
+  voided_at: string | null;
+  signer_role: string;
 };
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   // The admin layout swaps in the login gate, but Next still renders this
   // page into the RSC payload — so every page must check access itself.
   if (!(await requireAdmin())) return null;
+  const sp = await searchParams;
+  const showVoided = (Array.isArray(sp.voided) ? sp.voided[0] : sp.voided) === "1";
   const supabase = getSupabaseClient();
-  const { data: contracts, error } = await supabase
+  const { data: allContracts, error } = await supabase
     .from("contracts")
     .select(
-      "id, template_type, client_name, client_email, signed, signed_at, appointment_date, email_sent, created_at",
+      "id, template_type, client_name, client_email, signed, signed_at, appointment_date, email_sent, created_at, booking_id, voided_at, signer_role",
     )
     .order("created_at", { ascending: false });
 
   if (error) {
     console.error("Supabase contracts list failed:", error);
   }
+  const contracts = showVoided
+    ? allContracts
+    : (allContracts as ContractRow[] | null)?.filter((c) => !c.voided_at) ?? null;
+  const voidedCount = ((allContracts ?? []) as ContractRow[]).filter((c) => c.voided_at).length;
 
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-16 sm:px-10">
@@ -57,6 +70,17 @@ export default async function AdminDashboardPage() {
           New contract
         </Link>
       </div>
+
+      {(voidedCount > 0 || showVoided) && (
+        <p className="mb-4 text-xs text-muted">
+          <Link
+            href={showVoided ? "/admin/dashboard" : "/admin/dashboard?voided=1"}
+            className="underline hover:text-foreground"
+          >
+            {showVoided ? "Hide voided" : `Show voided (${voidedCount})`}
+          </Link>
+        </p>
+      )}
 
       {!contracts || contracts.length === 0 ? (
         <p className="text-muted">
@@ -81,6 +105,16 @@ export default async function AdminDashboardPage() {
                 <tr key={contract.id} className="border-b border-border/60">
                   <td className="py-3 pr-4 text-foreground">
                     {contract.client_name}
+                    {contract.signer_role === "partner" && (
+                      <span className="ml-2 border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.15em] text-muted">
+                        Partner
+                      </span>
+                    )}
+                    {contract.voided_at && (
+                      <span className="ml-2 border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.15em] text-red-700">
+                        Voided
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 pr-4 text-muted">
                     {contract.client_email}
@@ -116,6 +150,14 @@ export default async function AdminDashboardPage() {
                     >
                       View
                     </Link>
+                    {contract.booking_id && (
+                      <Link
+                        href={`/admin/bookings/${contract.booking_id}`}
+                        className="ml-4 text-accent underline-offset-4 hover:underline"
+                      >
+                        Booking
+                      </Link>
+                    )}
                   </td>
                 </tr>
               ))}

@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/seo";
 import { coveringInvoice, INVOICE_COVERAGE_SELECT, paymentStatus } from "@/lib/adminBooking";
+import { snapshotSchema, summarizeAnswers, type DocumentAnswers } from "@/lib/documents/schema";
 import BookingDetail from "./BookingDetail";
+import DocumentPanel, { type PanelDocument } from "./DocumentPanel";
 import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
@@ -25,14 +27,17 @@ export default async function AdminBookingPage({
   const { data: row, error } = await supabase
     .from("bookings")
     .select(
-      `*, appointment_types(id, name, duration_minutes, price_cents), ${INVOICE_COVERAGE_SELECT}`,
+      `*, appointment_types(id, name, duration_minutes, price_cents, booking_document), ${INVOICE_COVERAGE_SELECT}`,
     )
     .eq("id", id)
     .maybeSingle();
   if (error) console.error("Supabase booking load failed:", error);
   if (!row) notFound();
 
-  const [siblingsRes, typesRes] = await Promise.all([
+  const docFilter = row.series_id
+    ? `booking_id.eq.${id},series_id.eq.${row.series_id}`
+    : `booking_id.eq.${id}`;
+  const [siblingsRes, typesRes, docsRes] = await Promise.all([
     row.series_id
       ? supabase
           .from("bookings")
@@ -44,7 +49,15 @@ export default async function AdminBookingPage({
       .from("appointment_types")
       .select("id, name, duration_minutes, price_cents, active")
       .order("name"),
+    supabase
+      .from("contracts")
+      .select(
+        "id, signer_role, client_name, client_email, signed, signed_at, voided_at, email_sent_at, created_at, form_schema, form_data",
+      )
+      .or(docFilter)
+      .order("created_at", { ascending: true }),
   ]);
+  if (docsRes.error) console.error("Supabase documents load failed:", docsRes.error);
   if (siblingsRes.error) console.error("Supabase series load failed:", siblingsRes.error);
   if (typesRes.error) console.error("Supabase appointment types failed:", typesRes.error);
 
@@ -61,6 +74,26 @@ export default async function AdminBookingPage({
   const invoiceList = (linked_invoices ?? []) as InvoiceRow[];
   const covering = coveringInvoice(booking, invoice as InvoiceRow | null, invoiceList);
 
+  // Only what the panel needs: the consent summary is computed here so the
+  // signature image and date of birth never reach the client.
+  const documents: PanelDocument[] = (docsRes.data ?? []).map((d) => {
+    const schema = snapshotSchema(d);
+    const answers = (d.form_data as { answers?: DocumentAnswers } | null)?.answers;
+    return {
+      id: d.id,
+      signerRole: d.signer_role === "partner" ? "partner" : "primary",
+      clientName: d.client_name,
+      clientEmail: d.client_email,
+      signed: d.signed,
+      signedAt: d.signed_at,
+      voidedAt: d.voided_at,
+      emailSentAt: d.email_sent_at,
+      createdAt: d.created_at,
+      summary: d.signed && schema && answers ? summarizeAnswers(schema, answers) : null,
+    };
+  });
+  const typeHasDocument = Boolean(type?.booking_document);
+
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-16 sm:px-10">
       <BookingDetail
@@ -76,6 +109,18 @@ export default async function AdminBookingPage({
           booking.payment_intent_id
             ? `https://dashboard.stripe.com/payments/${booking.payment_intent_id}`
             : null
+        }
+        documentPanel={
+          typeHasDocument || documents.length > 0 ? (
+            <DocumentPanel
+              bookingId={booking.id}
+              documents={documents}
+              typeHasDocument={typeHasDocument}
+              bookingActive={booking.status === "confirmed"}
+              signBaseUrl={SITE_URL}
+              hasEmail={Boolean(booking.client_email)}
+            />
+          ) : null
         }
       />
     </div>

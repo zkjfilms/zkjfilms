@@ -2,6 +2,7 @@
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { DOCUMENT_TYPE_OPTIONS } from "@/lib/documents/schema";
 import type { AppointmentType } from "./AppointmentTypeList";
 
 type Status = "idle" | "loading" | "error";
@@ -20,6 +21,7 @@ function toFormState(appointmentType: AppointmentType | null) {
       usesBoudoirReminder: false,
       isPublic: true,
       color: DEFAULT_COLOR,
+      bookingDocument: "",
     };
   }
   return {
@@ -32,6 +34,7 @@ function toFormState(appointmentType: AppointmentType | null) {
     usesBoudoirReminder: appointmentType.uses_boudoir_reminder,
     isPublic: appointmentType.is_public,
     color: appointmentType.color,
+    bookingDocument: appointmentType.booking_document ?? "",
   };
 }
 
@@ -52,9 +55,10 @@ export default function AppointmentTypeForm({
   const isEditing = appointmentType !== null;
 
   function handleChange(
-    e: ChangeEvent<HTMLInputElement>,
+    e: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) {
-    const { name, value, type, checked } = e.target;
+    const { name, value, type } = e.target;
+    const checked = e.target instanceof HTMLInputElement && e.target.checked;
     setForm((prev) => ({
       ...prev,
       [name]: type === "checkbox" ? checked : value,
@@ -107,6 +111,7 @@ export default function AppointmentTypeForm({
       usesBoudoirReminder: form.usesBoudoirReminder,
       isPublic: form.isPublic,
       color: form.color,
+      bookingDocument: form.bookingDocument || null,
     };
 
     try {
@@ -296,6 +301,29 @@ export default function AppointmentTypeForm({
           Unchecked = private: hidden from /book, the homepage, and the FAQ, but still usable
           in invoices and bookable by anyone you send its private link.
         </p>
+      </div>
+
+      <div>
+        <label
+          htmlFor="bookingDocument"
+          className="block text-xs uppercase tracking-[0.15em] text-muted"
+        >
+          Document to send when booked
+        </label>
+        <select
+          id="bookingDocument"
+          name="bookingDocument"
+          value={form.bookingDocument}
+          onChange={handleChange}
+          className="mt-2 w-full border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
+        >
+          <option value="">None</option>
+          {DOCUMENT_TYPE_OPTIONS.map((o) => (
+            <option key={o.type} value={o.type}>
+              {o.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {error && <p className="text-xs text-red-700">{error}</p>}

@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
+import { getDocumentSchema } from "@/lib/documents/schema";
 
 export async function GET() {
   if (!(await requireAdmin())) {
@@ -28,6 +29,7 @@ type CreatePayload = {
   usesBoudoirReminder: boolean;
   isPublic: boolean;
   color: string;
+  bookingDocument: string | null;
 };
 
 function parseCreatePayload(body: unknown): CreatePayload | null {
@@ -51,6 +53,10 @@ function parseCreatePayload(body: unknown): CreatePayload | null {
   ) {
     return null;
   }
+  const bookingDocument = b.bookingDocument ?? null;
+  if (bookingDocument !== null && (typeof bookingDocument !== "string" || !getDocumentSchema(bookingDocument))) {
+    return null;
+  }
   return {
     name: b.name.trim(),
     durationMinutes: b.durationMinutes,
@@ -61,6 +67,7 @@ function parseCreatePayload(body: unknown): CreatePayload | null {
     usesBoudoirReminder: b.usesBoudoirReminder,
     isPublic: b.isPublic,
     color: b.color,
+    bookingDocument,
   };
 }
 
@@ -94,6 +101,7 @@ export async function POST(request: Request) {
       uses_boudoir_reminder: payload.usesBoudoirReminder,
       is_public: payload.isPublic,
       color: payload.color,
+      booking_document: payload.bookingDocument,
       sort_order: nextSortOrder,
     })
     .select()

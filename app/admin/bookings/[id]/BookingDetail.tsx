@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { isPaidViaInvoice, type PaymentStatus } from "@/lib/adminBooking";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
@@ -31,6 +31,7 @@ export default function BookingDetail({
   payment,
   manageUrl,
   stripeUrl,
+  documentPanel,
 }: {
   booking: DetailBooking;
   typeName: string;
@@ -41,6 +42,7 @@ export default function BookingDetail({
   payment: PaymentStatus;
   manageUrl: string;
   stripeUrl: string | null;
+  documentPanel?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const [canceling, setCanceling] = useState(false);
@@ -234,6 +236,8 @@ export default function BookingDetail({
       {active && editing && (
         <EditBookingForm booking={booking} types={types} onClose={() => setEditing(false)} />
       )}
+
+      {documentPanel}
 
       {active && (
         <>

@@ -11,6 +11,8 @@ const row = (o: Partial<Parameters<typeof buildClientRollups>[0][number]>) => ({
   end_time: "2026-12-01T16:00:00Z",
   amount_paid_cents: null,
   typeName: "Portrait",
+  needsDocument: false,
+  documentUnsigned: false,
   ...o,
 });
 
@@ -22,6 +24,22 @@ describe("isUpcoming", () => {
 });
 
 describe("buildClientRollups", () => {
+  it("passes document flags through to upcoming sessions only", () => {
+    const { upcoming } = buildClientRollups(
+      [
+        row({ id: "u1", start_time: "2026-12-10T15:00:00Z", end_time: "2026-12-10T16:00:00Z", needsDocument: true, documentUnsigned: true }),
+        row({ id: "u2", start_time: "2026-12-11T15:00:00Z", end_time: "2026-12-11T16:00:00Z", needsDocument: true, documentUnsigned: false }),
+        row({ id: "u3", start_time: "2026-12-12T15:00:00Z", end_time: "2026-12-12T16:00:00Z" }),
+      ],
+      now,
+    );
+    expect(upcoming.map((s) => [s.id, s.needsDocument, s.documentUnsigned])).toEqual([
+      ["u1", true, true],
+      ["u2", true, false],
+      ["u3", false, false],
+    ]);
+  });
+
   it("splits each client's sessions into next/upcoming and last/past", () => {
     const { clients, upcoming } = buildClientRollups(
       [

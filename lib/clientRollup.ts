@@ -13,6 +13,8 @@ export type RollupBookingRow = {
   end_time: string;
   amount_paid_cents: number | null;
   typeName: string;
+  needsDocument: boolean;
+  documentUnsigned: boolean;
 };
 
 export type ClientSession = {
@@ -28,6 +30,8 @@ export type UpcomingSession = ClientSession & {
   clientName: string;
   clientEmail: string | null;
   clientPhone: string | null;
+  needsDocument: boolean;
+  documentUnsigned: boolean;
 };
 
 export type ClientRollup = {
@@ -95,7 +99,7 @@ export function buildClientRollups(
     client.totalPaidCents += row.amount_paid_cents ?? 0;
     if (isUpcoming(row.end_time, now)) {
       client.upcoming.push(session);
-      upcoming.push({ ...session, clientKey: key, clientName: row.client_name, clientEmail: row.client_email, clientPhone: row.client_phone });
+      upcoming.push({ ...session, clientKey: key, clientName: row.client_name, clientEmail: row.client_email, clientPhone: row.client_phone, needsDocument: row.needsDocument, documentUnsigned: row.documentUnsigned });
     } else {
       client.past.push(session);
     }

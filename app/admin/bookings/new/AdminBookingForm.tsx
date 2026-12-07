@@ -21,6 +21,7 @@ type TypeOption = {
   duration_minutes: number;
   price_cents: number | null;
   active: boolean;
+  booking_document: string | null;
 };
 
 type Initial = {
@@ -44,6 +45,7 @@ type Result = {
   count: number;
   sentEmailRequested: boolean;
   invoiceRequested: boolean;
+  document: { created: boolean; emailed: boolean } | null;
 };
 
 const LABEL = "block text-xs uppercase tracking-[0.15em] text-muted";
@@ -97,6 +99,7 @@ export default function AdminBookingForm({
   const [notes, setNotes] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
+  const [sendDocument, setSendDocument] = useState(true);
 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -140,6 +143,7 @@ export default function AdminBookingForm({
   }
 
   const hasEmail = email.trim().length > 0;
+  const typeHasDocument = !!types.find((x) => x.id === typeId)?.booking_document;
 
   const repeat: RepeatInput | null = repeatOn ? { every, count } : null;
   const previewDates =
@@ -178,7 +182,7 @@ export default function AdminBookingForm({
       payment: paymentInput,
       repeat,
       sendEmail: sendEmail && hasEmail,
-      sendDocument: hasEmail,
+      sendDocument: sendDocument && hasEmail,
       force,
     };
 
@@ -213,6 +217,7 @@ export default function AdminBookingForm({
         count: data.bookingIds.length,
         sentEmailRequested: payload.sendEmail,
         invoiceRequested: payment.kind === "invoice",
+        document: data.document?.created ? { created: true, emailed: data.document.emailed === true } : null,
       });
     } catch {
       setError("Something went wrong. Please try again.");
@@ -236,6 +241,7 @@ export default function AdminBookingForm({
     setNotes("");
     setInternalNotes("");
     setSendEmail(true);
+    setSendDocument(true);
     setWarnings(null);
     setError("");
     setResult(null);
@@ -269,6 +275,13 @@ export default function AdminBookingForm({
               ? "Confirmation email not sent"
               : "Confirmation email not sent (not requested)"}
         </p>
+        {result.document && (
+          <p className="text-sm text-muted">
+            {result.document.emailed
+              ? "Model release sent"
+              : "Model release created (not emailed) — copy the signing link from the booking page"}
+          </p>
+        )}
         {result.invoiceRequested && (
           <p className="text-sm text-muted">
             {result.invoiceError ? (
@@ -543,6 +556,27 @@ export default function AdminBookingForm({
           </p>
         )}
       </div>
+
+      {typeHasDocument && (
+        <div>
+          <label
+            className={`flex items-center gap-2 text-sm ${hasEmail ? "text-foreground" : "text-muted"}`}
+          >
+            <input
+              type="checkbox"
+              checked={sendDocument && hasEmail}
+              disabled={!hasEmail}
+              onChange={(e) => setSendDocument(e.target.checked)}
+            />
+            Send model release
+          </label>
+          {!hasEmail && (
+            <p className="mt-1 text-xs text-muted">
+              No email — copy the signing link from the booking page
+            </p>
+          )}
+        </div>
+      )}
 
       {warnings && (
         <ClashWarnings

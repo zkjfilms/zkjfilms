@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
+import { getDocumentSchema } from "@/lib/documents/schema";
 
 type UpdatePayload = Partial<{
   name: string;
@@ -11,6 +12,7 @@ type UpdatePayload = Partial<{
   usesBoudoirReminder: boolean;
   isPublic: boolean;
   color: string;
+  bookingDocument: string | null;
   active: boolean;
   sortOrder: number;
 }>;
@@ -38,6 +40,15 @@ export async function PATCH(
   if (body.usesBoudoirReminder !== undefined) update.uses_boudoir_reminder = body.usesBoudoirReminder;
   if (body.isPublic !== undefined) update.is_public = body.isPublic;
   if (body.color !== undefined) update.color = body.color;
+  if (body.bookingDocument !== undefined) {
+    if (
+      body.bookingDocument !== null &&
+      (typeof body.bookingDocument !== "string" || !getDocumentSchema(body.bookingDocument))
+    ) {
+      return Response.json({ error: "Invalid document type." }, { status: 400 });
+    }
+    update.booking_document = body.bookingDocument;
+  }
   if (body.active !== undefined) update.active = body.active;
   if (body.sortOrder !== undefined) update.sort_order = body.sortOrder;
 

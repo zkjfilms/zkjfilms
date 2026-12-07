@@ -3,11 +3,14 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { buildClientRollups } from "@/lib/clientRollup";
 import ClientDirectoryList from "./ClientDirectoryList";
 import UpcomingSessions from "./UpcomingSessions";
+import { hasUnsignedDocument } from "@/lib/documents/schema";
 import { requireAdmin } from "@/lib/adminAccess";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Clients" };
 }
+
+type TypeRel = { name: string; booking_document: string | null };
 
 type BookingRow = {
   id: string;
@@ -17,13 +20,24 @@ type BookingRow = {
   start_time: string;
   end_time: string;
   amount_paid_cents: number | null;
-  appointment_types: { name: string } | { name: string }[] | null;
+  series_id: string | null;
+  appointment_types: TypeRel | TypeRel[] | null;
+};
+type DocRow = {
+  booking_id: string | null;
+  series_id: string | null;
+  signer_role: string;
+  signed: boolean;
+  voided_at: string | null;
 };
 
 function typeName(row: BookingRow): string {
+  return typeRel(row)?.name ?? "Appointment";
+}
+
+function typeRel(row: BookingRow): TypeRel | null {
   const rel = row.appointment_types;
-  if (!rel) return "Appointment";
-  return Array.isArray(rel) ? (rel[0]?.name ?? "Appointment") : rel.name;
+  return Array.isArray(rel) ? (rel[0] ?? null) : rel;
 }
 
 export default async function AdminClientsPage() {
@@ -33,7 +47,7 @@ export default async function AdminClientsPage() {
   const supabase = getSupabaseClient();
   const { data: bookings, error } = await supabase
     .from("bookings")
-    .select("id, client_name, client_email, client_phone, start_time, end_time, amount_paid_cents, appointment_types(name)")
+    .select("id, client_name, client_email, client_phone, start_time, end_time, amount_paid_cents, series_id, appointment_types(name, booking_document)")
     .eq("status", "confirmed")
     .order("start_time", { ascending: false });
 
@@ -42,8 +56,35 @@ export default async function AdminClientsPage() {
   }
 
   const now = new Date();
+  const rows = (bookings ?? []) as BookingRow[];
+
+  // One query for every active (unvoided) document attached to a booking
+  // that needs one, matched by booking id or series id.
+  const docBookings = rows.filter((r) => typeRel(r)?.booking_document);
+  const bookingIds = docBookings.map((r) => r.id);
+  const seriesIds = [...new Set(docBookings.map((r) => r.series_id).filter((s): s is string => !!s))];
+  let docs: DocRow[] = [];
+  if (bookingIds.length > 0) {
+    const filter = [`booking_id.in.(${bookingIds.join(",")})`, ...(seriesIds.length > 0 ? [`series_id.in.(${seriesIds.join(",")})`] : [])].join(",");
+    const { data, error: docError } = await supabase
+      .from("contracts")
+      .select("booking_id, series_id, signer_role, signed, voided_at")
+      .is("voided_at", null)
+      .or(filter);
+    if (docError) console.error("documents for client rollup failed:", docError);
+    docs = (data ?? []) as DocRow[];
+  }
+
   const { clients, upcoming } = buildClientRollups(
-    ((bookings ?? []) as BookingRow[]).map((row) => ({ ...row, typeName: typeName(row) })),
+    rows.map((row) => {
+      const needsDocument = !!typeRel(row)?.booking_document;
+      const mine = needsDocument
+        ? docs.filter((d) => d.booking_id === row.id || (row.series_id !== null && d.series_id === row.series_id))
+        : [];
+      const documentUnsigned =
+        needsDocument && (!mine.some((d) => d.signer_role === "primary") || hasUnsignedDocument(mine));
+      return { ...row, typeName: typeName(row), needsDocument, documentUnsigned };
+    }),
     now,
   );
 

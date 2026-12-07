@@ -27,7 +27,7 @@ export default async function NewAdminBookingPage({
   const supabase = getSupabaseClient();
   const { data: types, error } = await supabase
     .from("appointment_types")
-    .select("id, name, duration_minutes, price_cents, active")
+    .select("id, name, duration_minutes, price_cents, active, booking_document")
     .order("name");
   if (error) console.error("Supabase appointment types failed:", error);
   const clients = await getConfirmedBookingClients(supabase);

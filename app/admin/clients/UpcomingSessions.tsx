@@ -70,6 +70,11 @@ export default function UpcomingSessions({ sessions, now }: { sessions: Upcoming
                       {s.clientName}
                     </Link>
                     <span className="text-muted">{s.typeName}</span>
+                    {s.needsDocument && s.documentUnsigned && (
+                      <span className="border border-accent px-2 py-0.5 text-[10px] uppercase tracking-[0.15em] text-accent">
+                        Release unsigned
+                      </span>
+                    )}
                     {s.amountPaidCents ? (
                       <span className="text-muted">Paid {formatCents(s.amountPaidCents)}</span>
                     ) : null}
