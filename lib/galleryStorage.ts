@@ -39,6 +39,18 @@ export function originalKey(slug: string, filename: string): string {
   return `galleries/${slug}/${filename}`;
 }
 
+// True if any original or preview is still stored under this address —
+// e.g. left by `gallery:delete --keep-photos` or a delete that failed
+// partway. A new gallery must not inherit someone else's photos.
+export async function hasStoredFiles(slug: string): Promise<boolean> {
+  const client = getR2Client();
+  const [originals, previews] = await Promise.all([
+    listAllObjects(client, `galleries/${slug}/`),
+    listAllObjects(client, `gallery-previews/${slug}/`),
+  ]);
+  return originals.length > 0 || previews.length > 0;
+}
+
 export type OriginalFile = { filename: string; size: number };
 
 export async function listOriginals(slug: string): Promise<OriginalFile[]> {
@@ -144,12 +156,18 @@ async function deleteKeys(keys: string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += 1000) {
     const batch = keys.slice(i, i + 1000);
     if (batch.length === 0) continue;
-    await client.send(
+    const res = await client.send(
       new DeleteObjectsCommand({
         Bucket: bucket(),
         Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
       }),
     );
+    // Quiet mode reports per-file failures here instead of throwing.
+    if (res.Errors && res.Errors.length > 0) {
+      throw new Error(
+        `Storage couldn't delete ${res.Errors.length} file(s), e.g. ${res.Errors[0].Key}: ${res.Errors[0].Message}`,
+      );
+    }
   }
 }
 

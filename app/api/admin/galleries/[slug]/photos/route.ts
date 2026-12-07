@@ -25,15 +25,15 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ s
     const gallery = await findGallery(supabase, slug);
     if (!gallery) return notFound();
     await removePhotos(slug, filenames as string[]);
-    const { error } = await supabase
-      .from("gallery_favorites")
-      .delete()
-      .eq("gallery_id", gallery.id)
-      .in(
-        "image_key",
-        (filenames as string[]).map((f) => originalKey(slug, f)),
-      );
-    if (error) console.error("gallery_favorites cleanup failed:", error);
+    const keys = (filenames as string[]).map((f) => originalKey(slug, f));
+    for (let i = 0; i < keys.length; i += 100) {
+      const { error } = await supabase
+        .from("gallery_favorites")
+        .delete()
+        .eq("gallery_id", gallery.id)
+        .in("image_key", keys.slice(i, i + 100));
+      if (error) console.error("gallery_favorites cleanup failed:", error);
+    }
     return Response.json({ ok: true, removed: filenames.length });
   } catch (err) {
     return serverError("Gallery photo removal failed", err);

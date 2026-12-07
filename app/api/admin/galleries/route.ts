@@ -7,6 +7,7 @@ import { isIsoDate } from "@/lib/schedules";
 import { EMAIL_REGEX, businessLocalToUtcIso } from "@/lib/scheduling";
 import { capitalizeName } from "@/lib/names";
 import { serverError } from "@/lib/galleryAdmin";
+import { hasStoredFiles } from "@/lib/galleryStorage";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -55,6 +56,14 @@ export async function POST(request: Request) {
     if (existing) {
       return Response.json({ error: `A gallery at /gallery/${slug} already exists.` }, { status: 409 });
     }
+    if (await hasStoredFiles(slug)) {
+      return Response.json(
+        {
+          error: `Photos from an earlier gallery are still stored at /gallery/${slug}. Pick a different web address.`,
+        },
+        { status: 409 },
+      );
+    }
 
     const password = generateGalleryPassword();
     const pin = generateGalleryPin();
@@ -71,6 +80,9 @@ export async function POST(request: Request) {
       expires_at: expiresOn ? businessLocalToUtcIso(expiresOn, "23:59") : null,
     });
     if (error) {
+      if (error.code === "23503") {
+        return Response.json({ error: "That booking no longer exists." }, { status: 400 });
+      }
       if (error.code === "23505") {
         return Response.json({ error: `A gallery at /gallery/${slug} already exists.` }, { status: 409 });
       }

@@ -75,7 +75,7 @@ export default async function AdminGalleryDetailPage({
 
   let bookings: BookingOption[] = [];
   try {
-    bookings = await fetchBookingOptions(supabase);
+    bookings = await fetchBookingOptions(supabase, gallery.booking_id);
   } catch (err) {
     console.error("Failed to load bookings for gallery link:", err);
   }

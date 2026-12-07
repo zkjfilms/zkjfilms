@@ -64,6 +64,9 @@ export async function PATCH(request: Request, { params }: Params) {
     const gallery = await findGallery(supabase, slug);
     if (!gallery) return notFound();
     const { error } = await supabase.from("galleries").update(update).eq("id", gallery.id);
+    if (error?.code === "23503") {
+      return Response.json({ error: "That booking no longer exists." }, { status: 400 });
+    }
     if (error) throw error;
     return Response.json({ ok: true });
   } catch (err) {

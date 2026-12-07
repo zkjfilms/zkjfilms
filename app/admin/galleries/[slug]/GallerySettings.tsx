@@ -41,6 +41,7 @@ export default function GallerySettings({
 }) {
   const router = useRouter();
   const [form, setForm] = useState(initial);
+  const [saved, setSaved] = useState(initial);
   const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState("");
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -57,18 +58,25 @@ export default function GallerySettings({
     e.preventDefault();
     setStatus("saving");
     setError("");
-    const err = await send(`/api/admin/galleries/${slug}`, "PATCH", {
-      title: form.title,
-      clientName: form.clientName,
-      clientEmail: form.clientEmail,
-      bookingId: form.bookingId || null,
-      expiresOn: form.expiresOn || null,
-    });
+    // Only what changed — re-sending an untouched expiry would rewrite a
+    // CLI-set one (stored at midnight UTC) to the end of the prior day.
+    const changes: Record<string, unknown> = {};
+    if (form.title !== saved.title) changes.title = form.title;
+    if (form.clientName !== saved.clientName) changes.clientName = form.clientName;
+    if (form.clientEmail !== saved.clientEmail) changes.clientEmail = form.clientEmail;
+    if (form.bookingId !== saved.bookingId) changes.bookingId = form.bookingId || null;
+    if (form.expiresOn !== saved.expiresOn) changes.expiresOn = form.expiresOn || null;
+    if (Object.keys(changes).length === 0) {
+      setStatus("saved");
+      return;
+    }
+    const err = await send(`/api/admin/galleries/${slug}`, "PATCH", changes);
     if (err) {
       setError(err);
       setStatus("idle");
       return;
     }
+    setSaved(form);
     setStatus("saved");
     router.refresh();
   }

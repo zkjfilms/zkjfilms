@@ -20,7 +20,7 @@ export default async function NewGalleryPage({
   const { booking } = await searchParams;
   let bookings: BookingOption[] = [];
   try {
-    bookings = await fetchBookingOptions(getSupabaseClient());
+    bookings = await fetchBookingOptions(getSupabaseClient(), booking ?? null);
   } catch (err) {
     console.error("Failed to load bookings for new gallery:", err);
   }

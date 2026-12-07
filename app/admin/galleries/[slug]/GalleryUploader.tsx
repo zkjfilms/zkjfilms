@@ -19,6 +19,9 @@ type Target =
   | { kind: "multipart"; uploadId: string; partSize: number; partUrls: string[] };
 
 const CONCURRENCY = 3;
+// Above this the zip may not finish inside the server's 5-minute limit,
+// so it's left for the owner to start once the last batch is in.
+const AUTO_ZIP_MAX_BYTES = 4 * 1024 ** 3;
 
 function formatSize(bytes: number): string {
   return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(1)} MB`;
@@ -65,6 +68,9 @@ export default function GalleryUploader({ slug }: { slug: string }) {
   const [running, setRunning] = useState(false);
   const [zipNote, setZipNote] = useState("");
   const nextId = useRef(1);
+  // Set synchronously so a second drop can't start a parallel queue while
+  // the first is still checking what's already uploaded.
+  const busyRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   // The upload workers read the latest list from here; every change goes
   // through updateItems so the ref and the rendered state never drift.
@@ -164,6 +170,7 @@ export default function GalleryUploader({ slug }: { slug: string }) {
   }
 
   async function runQueue(ids: number[]) {
+    busyRef.current = true;
     setRunning(true);
     setZipNote("");
     let uploaded = 0;
@@ -180,6 +187,20 @@ export default function GalleryUploader({ slug }: { slug: string }) {
 
     if (uploaded > 0) {
       router.refresh();
+      let status: { upToDate: boolean; totalBytes: number } | null = null;
+      try {
+        status = await api(`/api/admin/galleries/${slug}/zip`);
+      } catch {
+        status = null;
+      }
+      if (status && !status.upToDate && status.totalBytes > AUTO_ZIP_MAX_BYTES) {
+        setZipNote(
+          "This gallery is large, so the “Download all” zip wasn’t rebuilt automatically — use “Build zip” below when you’re done uploading (clients can still download everything meanwhile).",
+        );
+        busyRef.current = false;
+        setRunning(false);
+        return;
+      }
       setZipNote("Building the “Download all” zip…");
       try {
         const { result } = await api<{ result: string }>(`/api/admin/galleries/${slug}/zip`, {});
@@ -191,13 +212,16 @@ export default function GalleryUploader({ slug }: { slug: string }) {
       }
       router.refresh();
     }
+    busyRef.current = false;
     setRunning(false);
   }
 
   async function addFiles(fileList: FileList | File[]) {
     const files = Array.from(fileList);
-    // Adding is disabled mid-batch (button and drop zone), so one queue runs at a time.
-    if (files.length === 0 || running) return;
+    // One queue at a time: adding is disabled mid-batch.
+    if (files.length === 0 || busyRef.current) return;
+    busyRef.current = true;
+    setRunning(true);
     let existing = new Map<string, number>();
     try {
       const { files: stored } = await api<{ files: { filename: string; size: number }[] }>(
@@ -208,7 +232,9 @@ export default function GalleryUploader({ slug }: { slug: string }) {
       // Can't check — upload everything; same names just get replaced.
     }
     const queuedNames = new Set(
-      itemsRef.current.filter((it) => it.status !== "failed").map((it) => it.file.name),
+      itemsRef.current
+        .filter((it) => it.status === "queued" || it.status === "uploading" || it.status === "previews")
+        .map((it) => it.file.name),
     );
     const fresh: Item[] = files.map((file) => {
       const id = nextId.current++;
@@ -227,6 +253,10 @@ export default function GalleryUploader({ slug }: { slug: string }) {
     updateItems((list) => [...list, ...fresh]);
     const toRun = fresh.filter((it) => it.status === "queued").map((it) => it.id);
     if (toRun.length > 0) await runQueue(toRun);
+    else {
+      busyRef.current = false;
+      setRunning(false);
+    }
   }
 
   function onDrop(e: DragEvent<HTMLDivElement>) {
@@ -309,7 +339,7 @@ export default function GalleryUploader({ slug }: { slug: string }) {
                   onClick={() => {
                     const ids = items.filter((i) => i.status === "failed").map((i) => i.id);
                     ids.forEach((id) => patch(id, { status: "queued", note: "", progress: 0 }));
-                    runQueue(ids);
+                    if (!busyRef.current) runQueue(ids);
                   }}
                   className="text-xs uppercase tracking-[0.15em] text-accent underline underline-offset-4"
                 >

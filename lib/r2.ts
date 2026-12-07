@@ -21,6 +21,10 @@ export function getR2Client(): S3Client {
       accessKeyId: requireEnv("R2_ACCESS_KEY_ID"),
       secretAccessKey: requireEnv("R2_SECRET_ACCESS_KEY"),
     },
+    // The SDK otherwise signs a CRC32 of an empty body into presigned
+    // upload URLs, and R2 rejects the real file as a checksum mismatch.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
   });
 }
 
@@ -98,6 +102,13 @@ export async function listAllObjects(client: S3Client, prefix: string): Promise<
   return objects;
 }
 
+// Plain-ASCII fallback plus the exact UTF-8 name (RFC 6266), so names with
+// quotes or characters like macOS's narrow space still download intact.
+export function contentDisposition(filename: string): string {
+  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
 export const SIGNED_URL_EXPIRY_SECONDS = 60 * 60; // 1 hour
 
 // Kept in sync with UPLOAD_CONTENT_TYPES's video entries in
@@ -144,7 +155,7 @@ export async function listGallery(slug: string): Promise<GalleryListing> {
         Bucket: R2_BUCKET_NAME,
         Key,
         ResponseContentDisposition: downloadAs
-          ? `attachment; filename="${downloadAs}"`
+          ? contentDisposition(downloadAs)
           : undefined,
       }),
       { expiresIn: SIGNED_URL_EXPIRY_SECONDS },
