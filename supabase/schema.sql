@@ -639,3 +639,15 @@ alter table invoices add column if not exists booking_conflict boolean not null 
 -- stay fully usable from the admin (invoices, discount codes, admin
 -- bookings) and bookable through a private link: /book?id=<type id>.
 alter table appointment_types add column if not exists is_public boolean not null default true;
+
+-- Admin bookings (2026-12-06)
+alter table bookings add column if not exists source text not null default 'client'
+  check (source in ('client', 'admin'));
+alter table bookings add column if not exists payment_method text
+  check (payment_method in ('stripe', 'cash', 'venmo', 'check', 'other'));
+alter table bookings add column if not exists internal_notes text;
+alter table bookings add column if not exists canceled_at timestamptz;
+alter table bookings add column if not exists series_id uuid;
+create index if not exists bookings_series_id_idx on bookings (series_id);
+update bookings set payment_method = 'stripe'
+  where payment_intent_id is not null and payment_method is null;
