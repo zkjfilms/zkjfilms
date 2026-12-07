@@ -16,8 +16,8 @@ export function toWinAnsi(s: string): string {
     .replace(/–/g, "-")
     .replace(/…/g, "...")
     .replace(/ /g, " ")
-    .replace(/[\r\t]/g, " ")
-    .replace(/[^\x20-\x7E\xA1-\xFF\n]/g, "?");
+    .replace(/[\x00-\x1F\x7F]/g, " ")
+    .replace(/[^\x20-\x7E\xA1-\xFF]/g, "?");
 }
 
 const MARKER_STRIP = /\{\{field:[a-z0-9_]+\}\}/g;

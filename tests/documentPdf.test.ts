@@ -44,6 +44,13 @@ describe("renderSignedDocumentPdf", () => {
     const bytes = await renderSignedDocumentPdf({ ...base, contractText: "Hi {{field:nope}} there" });
     expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThanOrEqual(1);
   });
+  it("handles control characters in signer fields", async () => {
+    const bytes = await renderSignedDocumentPdf({
+      ...base,
+      form: { ...base.form, printedName: "A\nB\r", email: "a\t@example.com", dob: "1990\n-01-02" },
+    });
+    expect(Buffer.from(bytes.slice(0, 4)).toString()).toBe("%PDF");
+  });
   it("paginates long text", async () => {
     const long = Array.from({ length: 200 }, (_, i) => `Paragraph ${i} lorem ipsum dolor sit amet.`).join("\n\n");
     const bytes = await renderSignedDocumentPdf({ ...base, contractText: long });
