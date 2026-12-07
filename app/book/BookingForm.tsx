@@ -43,7 +43,7 @@ export default function BookingForm({ appointmentTypeId, date, startTime, requir
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ appointmentTypeId, date, startTime, ...form, turnstileToken }),
       });
-      const data: { checkoutUrl?: string | null; error?: string } = await response.json();
+      const data: { checkoutUrl?: string | null; bookingToken?: string; error?: string } = await response.json();
 
       if (!response.ok) {
         setError(data.error ?? "Something went wrong. Please try again.");
@@ -55,7 +55,7 @@ export default function BookingForm({ appointmentTypeId, date, startTime, requir
         redirectTo(data.checkoutUrl);
         return;
       }
-      redirectTo("/book/confirmed");
+      redirectTo(data.bookingToken ? `/manage/${data.bookingToken}?booked=1` : "/book/confirmed");
     } catch {
       setError("Something went wrong. Please try again.");
       turnstileRef.current?.reset();

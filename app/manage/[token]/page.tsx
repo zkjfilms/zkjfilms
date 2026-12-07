@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import ManageBooking from "./ManageBooking";
+import { getFaqItems } from "@/lib/faq";
+import { STUDIO_ADDRESS } from "@/lib/seo";
+import { formatBusinessDateTime } from "@/lib/format";
 
 export function generateMetadata(): Metadata {
   return { title: "Manage Your Booking", robots: { index: false, follow: false } };
@@ -21,11 +24,15 @@ function NotFound() {
 
 function Finalizing() {
   return (
+    <>
+    {/* Re-checks every few seconds until the payment webhook confirms. */}
+    <meta httpEquiv="refresh" content="4" />
     <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col items-center justify-center px-6 py-24 text-center sm:px-10">
       <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted">Booking</p>
       <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">Finalizing…</h1>
-      <p className="mt-4 text-muted">We&rsquo;re confirming your payment. This usually takes a few seconds — refresh in a moment.</p>
+      <p className="mt-4 text-muted">We&rsquo;re confirming your payment. This usually takes a few seconds — this page updates on its own.</p>
     </div>
+    </>
   );
 }
 
@@ -36,8 +43,19 @@ function isWithinNoticeWindow(startTime: string, noticeHours: number): boolean {
   return hoursUntil >= noticeHours;
 }
 
-export default async function ManagePage({ params }: { params: Promise<{ token: string }> }) {
+function cutoffIso(startTime: string, noticeHours: number): string {
+  return new Date(new Date(startTime).getTime() - noticeHours * 60 * 60 * 1000).toISOString();
+}
+
+export default async function ManagePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { token } = await params;
+  const justBooked = (await searchParams).booked === "1";
   const supabase = getSupabaseClient();
 
   const { data: booking, error } = await supabase
@@ -62,6 +80,29 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
   const noticeHours = limits?.cancel_reschedule_notice_hours ?? 24;
   const withinWindow = isWithinNoticeWindow(booking.start_time, noticeHours);
 
+  // Release/document status, so the client sees whether anything is
+  // still waiting on them. Only id and signed state reach the browser.
+  const { data: docs, error: docsError } = await supabase
+    .from("contracts")
+    .select("id, signed")
+    .eq("booking_id", booking.id)
+    .eq("signer_role", "primary")
+    .is("voided_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (docsError) console.error("Manage page document lookup failed:", docsError);
+  const doc = docs?.[0] ?? null;
+
+  let prepText: string | null = null;
+  let arrivalText: string | null = null;
+  try {
+    const faq = await getFaqItems();
+    prepText = faq.find((f) => f.id === "what-to-wear")?.answer ?? null;
+    arrivalText = faq.find((f) => f.id === "location-parking")?.answer ?? null;
+  } catch (err) {
+    console.error("Manage page FAQ lookup failed:", err);
+  }
+
   const appointmentType = Array.isArray(booking.appointment_types)
     ? (booking.appointment_types[0] ?? null)
     : booking.appointment_types;
@@ -79,6 +120,13 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
           : null,
       }}
       withinWindow={withinWindow}
+      justBooked={justBooked}
+      changeCutoff={formatBusinessDateTime(cutoffIso(booking.start_time, noticeHours))}
+      noticeHours={noticeHours}
+      studioAddress={STUDIO_ADDRESS}
+      prepText={prepText}
+      arrivalText={arrivalText}
+      release={doc ? { signUrl: `/sign/${doc.id}`, signed: Boolean(doc.signed) } : null}
     />
   );
 }

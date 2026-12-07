@@ -238,6 +238,7 @@ export async function POST(request: Request) {
   try {
     const session = await createFullPaymentCheckoutSession({
       bookingId: booking.id,
+      bookingToken: booking.booking_token,
       amountCents: finalAmountCents,
       appointmentTypeName: type.name,
       clientEmail: payload.clientEmail,

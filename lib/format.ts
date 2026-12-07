@@ -29,6 +29,18 @@ export function formatBusinessDate(iso: string): string {
   });
 }
 
+// "Fri, Dec 11, 3:00 PM" in the studio's time zone.
+export function formatBusinessDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", {
+    timeZone: BUSINESS_TIME_ZONE,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 // For bare calendar dates ("YYYY-MM-DD", e.g. an invoice line item's
 // service date) — there's no instant to convert, so format in UTC, where
 // midnight-UTC parsing lands; any other zone could shift it a day back.
