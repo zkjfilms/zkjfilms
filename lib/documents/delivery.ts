@@ -251,10 +251,14 @@ export async function voidUnsignedDocuments(bookingId: string): Promise<void> {
     const supabase = getSupabaseClient();
     const nowIso = new Date().toISOString();
 
+    // Booking-scoped documents only. A series document is linked to the
+    // series' first booking by booking_id too, but carries series_id; it must
+    // survive until no confirmed booking remains in the series (below).
     await supabase
       .from("contracts")
       .update({ voided_at: nowIso })
       .eq("booking_id", bookingId)
+      .is("series_id", null)
       .eq("signed", false)
       .is("voided_at", null);
 
