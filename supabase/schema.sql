@@ -867,3 +867,51 @@ create index if not exists contracts_inquiry_unlinked_idx
   where inquiry and booking_id is null and voided_at is null;
 
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Availability schedules (2026-12-07): recurring open hours (e.g. every
+-- other Fri–Sun) plus saved hours to pick from. Replaces the fixed weekly
+-- hours in availability_rules, which nothing reads any more (kept for now,
+-- drop later). Day changes (availability_overrides) still win over these.
+-- Re-runnable.
+-- ---------------------------------------------------------------------------
+create table if not exists hours_presets (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  start_time time not null,
+  end_time time not null check (end_time > start_time),
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table hours_presets enable row level security;
+
+create table if not exists availability_schedules (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  days_of_week smallint[] not null
+    check (cardinality(days_of_week) > 0 and days_of_week <@ array[0,1,2,3,4,5,6]::smallint[]),
+  start_time time not null,
+  end_time time not null check (end_time > start_time),
+  every_n_weeks smallint not null default 1 check (every_n_weeks between 1 and 8),
+  anchor_date date not null,
+  starts_on date not null,
+  ends_on date check (ends_on is null or ends_on >= starts_on),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+alter table availability_schedules enable row level security;
+
+-- Optional wording for the footer's "Studio Hours" line; blank = generated.
+alter table scheduling_limits add column if not exists hours_display_text text;
+
+-- Starting point: open every other Fri–Sun, 9 AM–5 PM, first weekend Dec 11–13.
+insert into hours_presets (name, start_time, end_time, sort_order)
+select 'Studio day', '09:00', '17:00', 0
+where not exists (select 1 from hours_presets);
+
+insert into availability_schedules
+  (name, days_of_week, start_time, end_time, every_n_weeks, anchor_date, starts_on)
+select 'Studio weekends', array[0,5,6]::smallint[], '09:00', '17:00', 2, '2026-12-11', '2026-12-11'
+where not exists (select 1 from availability_schedules);
+
+notify pgrst, 'reload schema';

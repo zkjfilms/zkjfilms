@@ -1,59 +1,26 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import BlockOffTimePanel from "./BlockOffTimePanel";
 import AvailabilityEditor from "./AvailabilityEditor";
 import DayView from "./DayView";
+import SchedulesPanel from "./SchedulesPanel";
+import AvailabilityCalendar from "./AvailabilityCalendar";
+import DayChangesList from "./DayChangesList";
 import { subscribeToSchedulingChannel } from "@/lib/supabaseBrowser";
-import { formatClockTime } from "@/lib/scheduling";
-
-type DayHours = { startTime: string; endTime: string } | null;
-
-type DayData = {
-  date: string; // "YYYY-MM-DD"
-  hours: DayHours;
-  hasOverride: boolean;
-  blockedCount: number;
-};
-
-type WeekStatus = "loading" | "idle" | "error";
+import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
+import type { DayChange, HoursConfig } from "./availabilityShared";
 
 type GoogleStatus = "loading" | "connected" | "disconnected" | "error";
 
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-function todayIsoDate(): string {
-  return toIsoDate(new Date());
-}
-
-function toIsoDate(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-// The 7 dates (Sun-Sat) of the week `weekOffset` weeks away from the
-// current one.
-function weekDatesFor(weekOffset: number): string[] {
-  const today = new Date();
-  const sunday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay());
-  sunday.setDate(sunday.getDate() + weekOffset * 7);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(sunday);
-    d.setDate(sunday.getDate() + i);
-    return toIsoDate(d);
-  });
-}
-
-// "09:00:00" -> "9:00am"
-function formatHours(hours: DayHours): string {
-  if (!hours) return "Closed";
-  return `${formatClockTime(hours.startTime)}–${formatClockTime(hours.endTime)}`;
+function businessToday(): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Date().toLocaleDateString("en-CA", { timeZone: BUSINESS_TIME_ZONE });
 }
 
 function formatSyncedAt(iso: string): string {
   return new Date(iso).toLocaleString("en-US", {
+    timeZone: BUSINESS_TIME_ZONE,
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -61,89 +28,56 @@ function formatSyncedAt(iso: string): string {
   });
 }
 
-function formatWeekLabel(dates: string[]): string {
-  const start = new Date(`${dates[0]}T00:00:00`);
-  const end = new Date(`${dates[6]}T00:00:00`);
-  // Always include the month on both ends — Intl.DateTimeFormat with only
-  // {day, year} (no month) renders oddly (e.g. "2026 (day: 8)") in Node's
-  // ICU data, so there's no safe way to omit it even when both dates share
-  // a month.
-  const startLabel = start.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const endLabel = end.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  return `${startLabel} – ${endLabel}`;
-}
-
-// Reuses the Task 5 monthly-override endpoint (GET
-// /api/admin/availability-overrides?month=YYYY-MM) rather than adding a new
-// week-shaped endpoint: it already returns exactly {date, hours,
-// hasOverride, blockedCount} for every day it's asked about, which is all
-// the weekly strip needs, and a week almost always fits in one month. When
-// a week straddles a month boundary (e.g. Jan 28 - Feb 3) this fetches both
-// months and merges — cheap given each request is a handful of rows.
-async function loadWeek(dates: string[]): Promise<DayData[]> {
-  const months = Array.from(new Set(dates.map((d) => d.slice(0, 7))));
-  const responses = await Promise.all(
-    months.map((month) =>
-      fetch(`/api/admin/availability-overrides?month=${month}`).then((r) => r.json()),
-    ),
-  );
-  const byDate = new Map<string, DayData>();
-  for (const response of responses as { days?: DayData[] }[]) {
-    for (const day of response.days ?? []) {
-      byDate.set(day.date, day);
-    }
-  }
-  return dates.map(
-    (date) => byDate.get(date) ?? { date, hours: null, hasOverride: false, blockedCount: 0 },
+function SectionHeading({ title, note }: { title: string; note?: string }) {
+  return (
+    <div className="mb-5">
+      <h2 className="font-serif text-2xl italic text-foreground">{title}</h2>
+      {note && <p className="mt-1 text-sm text-muted">{note}</p>}
+    </div>
   );
 }
 
 export default function AvailabilityOverviewClient() {
-  const [weekOffset, setWeekOffset] = useState(0);
-  const [weekDays, setWeekDays] = useState<DayData[]>([]);
-  const [weekStatus, setWeekStatus] = useState<WeekStatus>("loading");
-  const [selectedDate, setSelectedDate] = useState(todayIsoDate());
+  const [selectedDate, setSelectedDate] = useState(businessToday());
   const [blockOffOpen, setBlockOffOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [config, setConfig] = useState<HoursConfig | null>(null);
+  const [dayChanges, setDayChanges] = useState<DayChange[]>([]);
+  const [configError, setConfigError] = useState("");
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus>("loading");
   const [googleLastSynced, setGoogleLastSynced] = useState<string | null>(null);
 
-  const dates = weekDatesFor(weekOffset);
-  const datesKey = dates.join(",");
+  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   useEffect(() => {
     let cancelled = false;
-
     async function load() {
-      setWeekStatus("loading");
       try {
-        const days = await loadWeek(dates);
+        const today = businessToday();
+        const [configRes, changesRes] = await Promise.all([
+          fetch("/api/admin/availability-schedules"),
+          fetch(`/api/admin/availability-overrides?upcoming=${today}`),
+        ]);
+        if (!configRes.ok || !changesRes.ok) throw new Error("load failed");
+        const configData = (await configRes.json()) as HoursConfig;
+        const changesData = (await changesRes.json()) as { overrides: DayChange[] };
         if (cancelled) return;
-        setWeekDays(days);
-        setWeekStatus("idle");
+        setConfig(configData);
+        setDayChanges(changesData.overrides);
+        setConfigError("");
       } catch {
-        if (!cancelled) setWeekStatus("error");
+        if (!cancelled) setConfigError("Couldn’t load your hours. Refresh to try again.");
       }
     }
-
     load();
     return () => {
       cancelled = true;
     };
-    // dates is derived from weekOffset each render; datesKey captures its
-    // identity so this only reruns when the actual week (or a save
-    // elsewhere) changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datesKey, refreshKey]);
+  }, [refreshKey]);
 
   useEffect(() => {
     let cancelled = false;
-
     async function loadGoogleStatus() {
       try {
         const res = await fetch("/api/admin/google/status");
@@ -156,22 +90,15 @@ export default function AvailabilityOverviewClient() {
         if (!cancelled) setGoogleStatus("error");
       }
     }
-
     loadGoogleStatus();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Any booking or availability change elsewhere (client bookings, other
-  // admin tabs) should refresh both the week strip and the day view below
-  // — refreshKey already drives both, same as after a Block Off Time save.
-  useEffect(() => {
-    const unsubscribe = subscribeToSchedulingChannel(() => {
-      setRefreshKey((k) => k + 1);
-    });
-    return unsubscribe;
-  }, []);
+  // Bookings or availability changed elsewhere (a client booking, another
+  // admin tab) — reload everything on this page.
+  useEffect(() => subscribeToSchedulingChannel(refresh), [refresh]);
 
   function handleDateInputChange(e: ChangeEvent<HTMLInputElement>) {
     if (e.target.value) setSelectedDate(e.target.value);
@@ -212,7 +139,7 @@ export default function AvailabilityOverviewClient() {
         )}
       </section>
 
-      <div className="mb-10 flex flex-wrap items-center gap-4">
+      <div className="mb-12 flex flex-wrap items-center gap-6">
         <button
           type="button"
           onClick={() => setBlockOffOpen(true)}
@@ -225,92 +152,50 @@ export default function AvailabilityOverviewClient() {
           onClick={() => setEditorOpen(true)}
           className="text-xs uppercase tracking-[0.2em] text-muted underline underline-offset-4 transition-colors hover:text-foreground"
         >
-          Edit availability / limits
+          Booking limits
         </button>
       </div>
 
-      <section className="mb-12">
-        <div className="mb-6 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setWeekOffset((w) => w - 1)}
-            aria-label="Previous week"
-            className="px-2 py-1 text-muted transition-colors hover:text-foreground"
-          >
-            &larr;
-          </button>
-          <div className="text-center">
-            <p className="font-serif text-xl italic text-foreground">{formatWeekLabel(dates)}</p>
-            {weekOffset !== 0 && (
-              <button
-                type="button"
-                onClick={() => setWeekOffset(0)}
-                className="text-xs uppercase tracking-[0.15em] text-accent underline underline-offset-4"
-              >
-                Back to this week
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setWeekOffset((w) => w + 1)}
-            aria-label="Next week"
-            className="px-2 py-1 text-muted transition-colors hover:text-foreground"
-          >
-            &rarr;
-          </button>
-        </div>
+      {configError && <p className="mb-8 text-sm text-red-700">{configError}</p>}
 
-        {weekStatus === "loading" && weekDays.length === 0 ? (
-          <p className="text-muted">Loading week…</p>
-        ) : weekStatus === "error" ? (
-          <p className="text-xs text-red-700">Couldn&rsquo;t load this week.</p>
+      <section className="mb-14">
+        <SectionHeading
+          title="Recurring hours"
+          note="Your regular open days. Skip a weekend, shift the cycle or change hours here — no need to edit days one by one."
+        />
+        {config ? (
+          <SchedulesPanel config={config} dayChanges={dayChanges} onChanged={refresh} />
         ) : (
-          <div className="grid grid-cols-1 gap-px border border-border bg-border text-sm sm:grid-cols-7">
-            {dates.map((date, i) => {
-              const day = weekDays.find((d) => d.date === date);
-              const isToday = date === todayIsoDate();
-              return (
-                <button
-                  key={date}
-                  type="button"
-                  onClick={() => setSelectedDate(date)}
-                  className={`min-h-[96px] bg-background p-3 text-left transition-colors hover:bg-foreground/5 ${
-                    selectedDate === date ? "ring-2 ring-inset ring-accent" : ""
-                  }`}
-                >
-                  <p className="text-xs uppercase tracking-[0.1em] text-muted">
-                    {WEEKDAY_LABELS[i]}
-                    {isToday && <span className="ml-1 text-accent">&bull;</span>}
-                  </p>
-                  <p className="mt-1 text-xs text-muted">{Number(date.slice(-2))}</p>
-                  <p className={`mt-1 text-xs ${day?.hours ? "text-foreground" : "text-muted"}`}>
-                    {formatHours(day?.hours ?? null)}
-                  </p>
-                  {day?.hasOverride && (
-                    <p className="mt-1 text-[10px] uppercase tracking-[0.1em] text-accent">
-                      Override
-                    </p>
-                  )}
-                  {day && day.blockedCount > 0 && (
-                    <p className="mt-1 text-[10px] text-accent">
-                      {day.blockedCount} blocked
-                    </p>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          !configError && <p className="text-sm text-muted">Loading…</p>
+        )}
+      </section>
+
+      <section className="mb-14">
+        <SectionHeading
+          title="Calendar"
+          note="Tap days (or turn on “Select a range”) to open, close or reset them in one go."
+        />
+        {config && (
+          <>
+            <AvailabilityCalendar
+              today={config.today}
+              presets={config.presets}
+              refreshKey={refreshKey}
+              onChanged={refresh}
+              onFocusDate={setSelectedDate}
+            />
+            <div className="mt-8">
+              <DayChangesList dayChanges={dayChanges} onChanged={refresh} />
+            </div>
+          </>
         )}
       </section>
 
       <section>
+        <SectionHeading title="Day view" />
         <div className="mb-6 flex flex-wrap items-center gap-3">
-          <label
-            htmlFor="day-view-date"
-            className="text-xs uppercase tracking-[0.15em] text-muted"
-          >
-            Jump to date
+          <label htmlFor="day-view-date" className="text-xs uppercase tracking-[0.15em] text-muted">
+            Date
           </label>
           <input
             id="day-view-date"
@@ -326,16 +211,15 @@ export default function AvailabilityOverviewClient() {
       {blockOffOpen && (
         <BlockOffTimePanel
           initialDate={selectedDate}
-          onSaved={() => setRefreshKey((k) => k + 1)}
+          onSaved={refresh}
           onClose={() => setBlockOffOpen(false)}
         />
       )}
-
       <AvailabilityEditor
         open={editorOpen}
         onClose={() => {
           setEditorOpen(false);
-          setRefreshKey((k) => k + 1);
+          refresh();
         }}
       />
     </div>

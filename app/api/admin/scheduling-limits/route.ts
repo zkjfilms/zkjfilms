@@ -77,9 +77,9 @@ export async function PUT(request: Request) {
   }
 
   // Notice window / advance window / daily cap / slot interval all feed
-  // computeOpenSlots for every date, so like the weekly template this isn't
+  // computeOpenSlots for every date, so like the schedules this isn't
   // scoped to one day — business-local today is just the payload's required
-  // signal, not a filter. See the same comment in availability-rules.
+  // signal, not a filter.
   await broadcastAvailabilityChange({ date: utcIsoToBusinessDate(new Date().toISOString()) });
 
   return Response.json({ limits: data });

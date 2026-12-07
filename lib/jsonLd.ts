@@ -8,7 +8,12 @@ const CTX = "https://schema.org";
 export const BUSINESS_ID = `${SITE_URL}/#business`;
 const PERSON_ID = `${SITE_URL}/#zach`;
 
-export function businessJsonLd(priceRange?: string | null): object {
+type OpeningHours = { dayOfWeek: string[]; opens: string; closes: string };
+
+export function businessJsonLd(
+  priceRange?: string | null,
+  hours: OpeningHours = BUSINESS.hours,
+): object {
   return {
     "@context": CTX,
     "@type": ["LocalBusiness", "ProfessionalService"],
@@ -24,7 +29,7 @@ export function businessJsonLd(priceRange?: string | null): object {
     areaServed: BUSINESS.areaServed,
     sameAs: BUSINESS.sameAs,
     founder: { "@id": PERSON_ID },
-    openingHoursSpecification: { "@type": "OpeningHoursSpecification", ...BUSINESS.hours },
+    openingHoursSpecification: { "@type": "OpeningHoursSpecification", ...hours },
     ...(priceRange ? { priceRange } : {}),
   };
 }

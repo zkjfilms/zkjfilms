@@ -37,7 +37,7 @@ function toFormState(limits: LimitsResponse): FormState {
 // Tab 2 of the availability editor assembled in Task 8. Standalone here:
 // fetches the single scheduling_limits row on mount and PUTs the whole row
 // back on submit, same controlled-form/status pattern as
-// AppointmentTypeForm and WeeklyHoursEditor.
+// AppointmentTypeForm.
 export default function SchedulingLimitsForm() {
   const [form, setForm] = useState<FormState | null>(null);
   const [status, setStatus] = useState<Status>("loading");

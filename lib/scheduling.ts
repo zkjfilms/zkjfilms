@@ -1,11 +1,9 @@
+import { hoursFromSchedules, type AvailabilitySchedule } from "@/lib/schedules";
+
+export type { AvailabilitySchedule } from "@/lib/schedules";
+
 export const BUSINESS_TIME_ZONE = "America/Chicago";
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export type AvailabilityRule = {
-  dayOfWeek: number; // 0-6, Sunday-Saturday
-  startTime: string; // "HH:MM:SS"
-  endTime: string;
-};
 
 export type AvailabilityOverride = {
   date: string; // "YYYY-MM-DD"
@@ -17,9 +15,10 @@ export type AvailabilityOverride = {
 export type ResolvedHours = { startTime: string; endTime: string } | null;
 
 // date is "YYYY-MM-DD" in the business timezone.
+// A day change (override) wins; otherwise the recurring schedules decide.
 export function resolveHoursForDate(
   date: string,
-  rules: AvailabilityRule[],
+  schedules: AvailabilitySchedule[],
   overrides: AvailabilityOverride[],
 ): ResolvedHours {
   const override = overrides.find((o) => o.date === date);
@@ -28,11 +27,7 @@ export function resolveHoursForDate(
     if (!override.startTime || !override.endTime) return null;
     return { startTime: override.startTime, endTime: override.endTime };
   }
-
-  const dayOfWeek = new Date(`${date}T00:00:00`).getDay();
-  const rule = rules.find((r) => r.dayOfWeek === dayOfWeek);
-  if (!rule) return null;
-  return { startTime: rule.startTime, endTime: rule.endTime };
+  return hoursFromSchedules(date, schedules);
 }
 
 type Span = { start: number; end: number }; // minutes since local midnight
@@ -71,7 +66,7 @@ export function computeOpenSlots(params: {
   durationMinutes: number;
   bufferBeforeMinutes: number;
   bufferAfterMinutes: number;
-  rules: AvailabilityRule[];
+  schedules: AvailabilitySchedule[];
   overrides: AvailabilityOverride[];
   blockedTimes: BlockedTime[];
   existingBookings: ExistingBooking[];
@@ -79,7 +74,7 @@ export function computeOpenSlots(params: {
   confirmedBookingsCountForDay: number;
   limits: SchedulingLimits;
 }): TimeSlot[] {
-  const window = resolveHoursForDate(params.date, params.rules, params.overrides);
+  const window = resolveHoursForDate(params.date, params.schedules, params.overrides);
   if (!window) return [];
 
   if (params.limits.dailyCap !== null && params.confirmedBookingsCountForDay >= params.limits.dailyCap) {

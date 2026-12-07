@@ -1,9 +1,9 @@
 import { getSupabaseClient } from "@/lib/supabase";
+import { fetchActiveSchedules, settle } from "@/lib/schedulesDb";
 import {
   computeOpenSlots,
   businessDayUtcBounds,
   utcIsoToBusinessDate,
-  type AvailabilityRule,
   type AvailabilityOverride,
   type SchedulingLimits,
 } from "@/lib/scheduling";
@@ -85,14 +85,14 @@ export async function fetchOpenSlotsForDate(params: {
   const { startUtc, endUtc } = businessDayUtcBounds(date);
 
   const [
-    { data: rules, error: rulesError },
+    { data: schedules, error: schedulesError },
     { data: overrides },
     { data: blocked },
     { data: bookings, error: bookingsError },
     { data: busy, error: busyError },
     { data: limitsRow, error: limitsError },
   ] = await Promise.all([
-    supabase.from("availability_rules").select("day_of_week, start_time, end_time"),
+    settle(fetchActiveSchedules(supabase)),
     supabase
       .from("availability_overrides")
       .select("date, start_time, end_time, is_closed")
@@ -112,12 +112,12 @@ export async function fetchOpenSlotsForDate(params: {
     supabase.from("scheduling_limits").select("*").single(),
   ]);
 
-  // `rules` and `limitsRow` drive the entire computation — silently
+  // `schedules` and `limitsRow` drive the entire computation — silently
   // defaulting either to empty/missing on a failed query would make this
   // function indistinguishable from "genuinely fully booked" when it's
   // actually "the database read failed." Let callers see the failure and
   // return a 500 instead.
-  if (rulesError) throw rulesError;
+  if (schedulesError) throw schedulesError;
   if (limitsError) throw limitsError;
   if (!limitsRow) throw new Error("scheduling_limits row not found.");
 
@@ -156,11 +156,6 @@ export async function fetchOpenSlotsForDate(params: {
     : { data: [] as { id: string; buffer_before_minutes: number; buffer_after_minutes: number }[] };
   const bufferById = new Map((bookingTypes ?? []).map((t) => [t.id, t]));
 
-  const rulesShaped: AvailabilityRule[] = (rules ?? []).map((r) => ({
-    dayOfWeek: r.day_of_week,
-    startTime: r.start_time,
-    endTime: r.end_time,
-  }));
   const overridesShaped: AvailabilityOverride[] = (overrides ?? []).map((o) => ({
     date: o.date,
     startTime: o.start_time,
@@ -180,7 +175,7 @@ export async function fetchOpenSlotsForDate(params: {
     durationMinutes: appointmentType.duration_minutes,
     bufferBeforeMinutes: appointmentType.buffer_before_minutes,
     bufferAfterMinutes: appointmentType.buffer_after_minutes,
-    rules: rulesShaped,
+    schedules: schedules ?? [],
     overrides: overridesShaped,
     blockedTimes: (blocked ?? []).map((b) => ({ startTime: b.start_time, endTime: b.end_time })),
     existingBookings: activeBookings.map((b) => {
@@ -208,7 +203,7 @@ export async function fetchOpenSlotsForDate(params: {
 // once. The per-date version issues ~7 queries per call, so a calendar month
 // looping over it sequentially (the original /api/availability/dates
 // implementation) meant up to ~31 * 7 round trips to render one month view.
-// Here the month-wide rules/overrides/bookings/busy-blocks are fetched once
+// Here the month-wide schedules/overrides/bookings/busy-blocks are fetched once
 // (6 queries total, run in parallel) and computeOpenSlots is run per day
 // in memory against that shared data.
 export async function fetchOpenDatesForMonth(params: {
@@ -226,14 +221,14 @@ export async function fetchOpenDatesForMonth(params: {
   const monthEndUtc = businessDayUtcBounds(lastDate).endUtc;
 
   const [
-    { data: rules, error: rulesError },
+    { data: schedules, error: schedulesError },
     { data: overrides },
     { data: blocked },
     { data: bookings, error: bookingsError },
     { data: busy, error: busyError },
     { data: limitsRow, error: limitsError },
   ] = await Promise.all([
-    supabase.from("availability_rules").select("day_of_week, start_time, end_time"),
+    settle(fetchActiveSchedules(supabase)),
     supabase
       .from("availability_overrides")
       .select("date, start_time, end_time, is_closed")
@@ -258,7 +253,7 @@ export async function fetchOpenDatesForMonth(params: {
     supabase.from("scheduling_limits").select("*").single(),
   ]);
 
-  if (rulesError) throw rulesError;
+  if (schedulesError) throw schedulesError;
   if (limitsError) throw limitsError;
   if (!limitsRow) throw new Error("scheduling_limits row not found.");
   if (bookingsError) throw bookingsError;
@@ -282,11 +277,6 @@ export async function fetchOpenDatesForMonth(params: {
     : { data: [] as { id: string; buffer_before_minutes: number; buffer_after_minutes: number }[] };
   const bufferById = new Map((bookingTypes ?? []).map((t) => [t.id, t]));
 
-  const rulesShaped: AvailabilityRule[] = (rules ?? []).map((r) => ({
-    dayOfWeek: r.day_of_week,
-    startTime: r.start_time,
-    endTime: r.end_time,
-  }));
   const overridesShaped: AvailabilityOverride[] = (overrides ?? []).map((o) => ({
     date: o.date,
     startTime: o.start_time,
@@ -320,7 +310,7 @@ export async function fetchOpenDatesForMonth(params: {
       durationMinutes: appointmentType.duration_minutes,
       bufferBeforeMinutes: appointmentType.buffer_before_minutes,
       bufferAfterMinutes: appointmentType.buffer_after_minutes,
-      rules: rulesShaped,
+      schedules: schedules ?? [],
       overrides: overridesShaped,
       blockedTimes: dayBlocked.map((b) => ({ startTime: b.start_time, endTime: b.end_time })),
       existingBookings: dayBookings.map((b) => {

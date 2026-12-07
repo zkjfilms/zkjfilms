@@ -52,13 +52,11 @@ export const BUSINESS = {
     "Mid-Missouri",
   ],
   sameAs: Object.values(SOCIALS),
-  // Studio is open Friday-Sunday but every other week — schema.org's
-  // OpeningHoursSpecification has no clean way to express a biweekly
-  // cadence, so this simplifies to the weekday/time range shown in the
-  // footer. Matches the existing on-page disclosure, not a new claim.
+  // Fallback only — the live hours come from the availability schedules
+  // (lib/studioHours.ts) and are used whenever the database can be read.
   hours: {
     dayOfWeek: ["Friday", "Saturday", "Sunday"],
-    opens: "10:00",
+    opens: "09:00",
     closes: "17:00",
   },
 };

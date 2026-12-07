@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BUSINESS, SOCIALS, GCC_STUDIO_URL, LATE_NIGHT_LISTENING_URL } from "@/lib/seo";
 import { formatPhoneDisplay } from "@/lib/format";
+import { getStudioHoursText } from "@/lib/studioHours";
 
 // lucide-react has no brand/logo icons at all (confirmed against the
 // installed package — it's a generic icon set, not a brand-icon library
@@ -13,8 +14,9 @@ const SOCIAL_LINKS: Array<{ label: string; href: string }> = [
   { label: "Vimeo", href: SOCIALS.vimeo },
 ];
 
-export default function Footer() {
+export default async function Footer() {
   const year = new Date().getFullYear();
+  const studioHours = await getStudioHoursText();
 
   return (
     <footer className="border-t border-border bg-surface">
@@ -109,7 +111,7 @@ export default function Footer() {
               Studio Hours
             </p>
             <p className="mt-4 text-sm text-foreground">
-              Every other weekend, Fri&ndash;Sun, 10 AM&ndash;5 PM
+              {studioHours}
             </p>
 
             <p className="mt-6 text-xs uppercase tracking-[0.3em] text-muted">

@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
+import { fetchActiveSchedules, settle } from "@/lib/schedulesDb";
 import { businessDayUtcBounds, computeOpenSlots, resolveHoursForDate } from "@/lib/scheduling";
 import { fetchOpenSlotsForDate, type AppointmentTypeRow } from "@/lib/availabilityQuery";
 
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   // The open-slots query below already goes through fetchOpenSlotsForDate,
   // which uses these same bounds.
   const { startUtc, endUtc } = businessDayUtcBounds(date);
-  const [{ data: bookings }, { data: blockedTimes }, { data: rules }, { data: overrides }] =
+  const [{ data: bookings }, { data: blockedTimes }, { data: schedules, error: schedulesError }, { data: overrides }] =
     await Promise.all([
       supabase
         .from("bookings")
@@ -36,16 +37,20 @@ export async function GET(request: Request) {
         .select("id, start_time, end_time, reason")
         .eq("date", date)
         .order("start_time", { ascending: true }),
-      supabase.from("availability_rules").select("day_of_week, start_time, end_time"),
+      settle(fetchActiveSchedules(supabase)),
       supabase
         .from("availability_overrides")
         .select("date, start_time, end_time, is_closed")
         .eq("date", date),
     ]);
 
+  if (schedulesError) {
+    console.error("availability_schedules read failed:", schedulesError);
+    return Response.json({ error: "Something went wrong." }, { status: 500 });
+  }
   const hours = resolveHoursForDate(
     date,
-    (rules ?? []).map((r) => ({ dayOfWeek: r.day_of_week, startTime: r.start_time, endTime: r.end_time })),
+    schedules ?? [],
     (overrides ?? []).map((o) => ({
       date: o.date,
       startTime: o.start_time,

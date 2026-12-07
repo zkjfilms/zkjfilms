@@ -5,6 +5,7 @@ import SectionNav from "@/components/SectionNav";
 import { pageMetadata } from "@/lib/seo";
 import JsonLd from "@/components/JsonLd";
 import { businessJsonLd } from "@/lib/jsonLd";
+import { getOpeningHours } from "@/lib/studioHours";
 import { startingPriceCents } from "@/lib/pricing";
 import { publicImageUrl } from "@/lib/media";
 import { BOUDOIR_MASONRY_PHOTOS } from "@/lib/masonryPhotos";
@@ -67,6 +68,8 @@ export default async function Home() {
     console.error("Failed to load live pricing for homepage schema:", err);
   }
 
+  const openingHours = await getOpeningHours();
+
   // The Films card borrows the first film's poster (same ordering as /films);
   // until a film exists it's a "coming soon" text panel instead.
   const { data: firstFilm } = await getSupabaseClient()
@@ -113,7 +116,7 @@ export default async function Home() {
 
   return (
     <div className="flex flex-col">
-      <JsonLd data={businessJsonLd(priceRange)} />
+      <JsonLd data={businessJsonLd(priceRange, openingHours)} />
 
       <SectionNav sections={sections} />
 

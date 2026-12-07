@@ -51,7 +51,7 @@ type AppointmentType = { id: string; name: string; active: boolean };
 
 // Bookings carry real timestamptz values; render them in the business
 // timezone rather than the admin's browser timezone so the day view always
-// matches what WeeklyHoursEditor/DayOverrideEditor mean by "9am".
+// matches what the schedules and day changes mean by "9am".
 function formatBookingTime(iso: string): string {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: BUSINESS_TIME_ZONE,

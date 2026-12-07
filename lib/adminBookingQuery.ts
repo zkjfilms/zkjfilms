@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseClient } from "@/lib/supabase";
+import { fetchActiveSchedules, settle } from "@/lib/schedulesDb";
 import {
   resolveHoursForDate,
   businessDayUtcBounds,
   businessLocalToUtcIso,
-  type AvailabilityRule,
   type AvailabilityOverride,
 } from "@/lib/scheduling";
 import type { ClashBooking } from "@/lib/adminBookingClashes";
@@ -29,8 +29,8 @@ export async function loadDayContext(date: string): Promise<{
   const supabase = getSupabaseClient();
   const { startUtc, endUtc } = businessDayUtcBounds(date);
 
-  const [rules, overrides, blocked, bookings, busy] = await Promise.all([
-    supabase.from("availability_rules").select("day_of_week, start_time, end_time"),
+  const [schedules, overrides, blocked, bookings, busy] = await Promise.all([
+    settle(fetchActiveSchedules(supabase)),
     supabase
       .from("availability_overrides")
       .select("date, start_time, end_time, is_closed")
@@ -48,15 +48,10 @@ export async function loadDayContext(date: string): Promise<{
       .gte("start_time", startUtc)
       .lt("start_time", endUtc),
   ]);
-  for (const r of [rules, overrides, blocked, bookings, busy]) {
+  for (const r of [schedules, overrides, blocked, bookings, busy]) {
     if (r.error) throw r.error;
   }
 
-  const rulesShaped: AvailabilityRule[] = (rules.data ?? []).map((r) => ({
-    dayOfWeek: r.day_of_week,
-    startTime: r.start_time,
-    endTime: r.end_time,
-  }));
   const overridesShaped: AvailabilityOverride[] = (overrides.data ?? []).map((o) => ({
     date: o.date,
     startTime: o.start_time,
@@ -65,7 +60,7 @@ export async function loadDayContext(date: string): Promise<{
   }));
 
   return {
-    hours: resolveHoursForDate(date, rulesShaped, overridesShaped),
+    hours: resolveHoursForDate(date, schedules.data ?? [], overridesShaped),
     blockedTimes: (blocked.data ?? []).map((b) => ({
       startTime: b.start_time,
       endTime: b.end_time,
