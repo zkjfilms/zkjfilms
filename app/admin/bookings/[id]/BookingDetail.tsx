@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import type { PaymentStatus } from "@/lib/adminBooking";
+import { isPaidViaInvoice, type PaymentStatus } from "@/lib/adminBooking";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { formatTimeRange } from "@/lib/format";
 import { AdminBadge, PaymentBadge, RepeatsBadge } from "../PaymentBadge";
@@ -49,7 +49,8 @@ export default function BookingDetail({
 
   const active = booking.status === "confirmed";
   const paid = payment.kind === "paid";
-  const hasOpenInvoice = invoices.some((i) => i.status === "open");
+  // Own open invoice, or one on an earlier booking in the series.
+  const hasOpenInvoice = invoices.some((i) => i.status === "open") || payment.kind === "invoiced";
   const inSeries = Boolean(booking.series_id);
 
   async function copyLink() {
@@ -211,7 +212,7 @@ export default function BookingDetail({
           <PaymentPanel
             id={booking.id}
             defaultCents={typePriceCents}
-            paid={paid}
+            canRecord={!paid && !hasOpenInvoice}
             canClear={paid && booking.payment_method !== "stripe" && booking.amount_paid_cents !== null}
             showInvoice={!paid && !hasOpenInvoice}
             inSeries={inSeries}
@@ -244,6 +245,7 @@ export default function BookingDetail({
           inSeries={inSeries}
           refundCents={booking.amount_paid_cents ?? typePriceCents}
           hasPaymentIntent={Boolean(booking.payment_intent_id)}
+          paidViaInvoice={isPaidViaInvoice(booking)}
           onClose={() => setCanceling(false)}
         />
       )}

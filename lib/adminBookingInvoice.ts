@@ -1,5 +1,6 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseClient } from "@/lib/supabase";
-import { createInvoice } from "@/lib/invoices";
+import { createInvoice, voidInvoice } from "@/lib/invoices";
 import { sendInvoiceEmail, sendInvoiceSentNotification } from "@/lib/email";
 import { formatTimeRange } from "@/lib/format";
 
@@ -92,4 +93,46 @@ export async function invoiceAdminBookings(p: {
     console.error("Admin booking invoice failed:", err);
     return { ok: false, error: "Failed to create the invoice." };
   }
+}
+
+// Voids every open invoice linked to a just-canceled booking (in Stripe,
+// then locally — the invoice.voided webhook writes the same status, so the
+// local write only closes the gap until it arrives). Never throws: the
+// cancellation has already committed, so failures come back as messages
+// for the caller to report.
+export async function voidOpenInvoicesForBooking(
+  supabase: SupabaseClient,
+  bookingId: string,
+): Promise<string[]> {
+  const errors: string[] = [];
+  try {
+    const { data: open, error } = await supabase
+      .from("invoices")
+      .select("id, stripe_invoice_id")
+      .eq("booking_id", bookingId)
+      .eq("status", "open");
+    if (error) throw error;
+    for (const inv of open ?? []) {
+      try {
+        await voidInvoice(inv.stripe_invoice_id);
+      } catch (err) {
+        console.error(`Stripe void failed for invoice ${inv.id} (booking ${bookingId}):`, err);
+        errors.push(err instanceof Error ? err.message : "Failed to void invoice in Stripe.");
+        continue;
+      }
+      const { error: updateError } = await supabase
+        .from("invoices")
+        .update({ status: "void" })
+        .eq("id", inv.id)
+        .eq("status", "open");
+      if (updateError) {
+        console.error(`Local invoice void failed for ${inv.id}:`, updateError);
+        errors.push("Invoice voided in Stripe but failed to update locally.");
+      }
+    }
+  } catch (err) {
+    console.error(`Invoice lookup failed for canceled booking ${bookingId}:`, err);
+    errors.push("Couldn't check for open invoices.");
+  }
+  return errors;
 }

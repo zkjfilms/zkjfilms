@@ -2,7 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isRealDate, isRealTime, parseAdminBookingUpdate, timeToMinutes } from "@/lib/adminBooking";
 import { findAdminBookingClashes } from "@/lib/adminBookingClashes";
-import { loadDayContext } from "@/lib/adminBookingQuery";
+import { findSeriesInvoice, loadDayContext } from "@/lib/adminBookingQuery";
 import { sendBookingRescheduledEmail } from "@/lib/email";
 import { deleteGoogleCalendarEvent, pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
@@ -36,8 +36,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (booking.status !== "confirmed") {
     return Response.json({ error: "Only confirmed bookings can be edited." }, { status: 409 });
   }
-  if (body.payment === null && booking.payment_method === "stripe") {
-    return Response.json({ error: "Stripe payments can't be cleared here." }, { status: 400 });
+  if (body.payment !== undefined && booking.payment_method === "stripe") {
+    return Response.json({ error: "Stripe payments can't be changed here." }, { status: 400 });
+  }
+  if (body.payment) {
+    // Recording a payment while an invoice is still payable would let the
+    // client pay twice.
+    let covering: Awaited<ReturnType<typeof findSeriesInvoice>>;
+    try {
+      covering = await findSeriesInvoice(supabase, booking);
+    } catch (err) {
+      console.error("admin booking invoice lookup failed:", err);
+      return Response.json({ error: "Something went wrong." }, { status: 500 });
+    }
+    if (covering?.status === "open") {
+      return Response.json(
+        { error: "This booking has an open invoice — void it first or wait for payment." },
+        { status: 409 },
+      );
+    }
   }
 
   if (body.appointmentTypeId) {
@@ -90,6 +107,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (body.time) {
     update.start_time = businessLocalToUtcIso(body.time.date, body.time.startTime);
     update.end_time = businessLocalToUtcIso(body.time.date, body.time.endTime);
+    // New time, new reminder: the cron only sends while this is null.
+    update.reminder_sent_at = null;
   }
   if (body.payment === null) {
     update.amount_paid_cents = null;

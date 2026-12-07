@@ -4,6 +4,11 @@ import {
   parseAdminBookingUpdate,
   seriesDates,
   paymentStatus,
+  pickCoveringInvoice,
+  splitAmountCents,
+  isUuid,
+  sanitizeSearchQuery,
+  isPaidViaInvoice,
 } from "@/lib/adminBooking";
 
 const valid = {
@@ -156,5 +161,113 @@ describe("paymentStatus", () => {
       kind: "free",
     });
     expect(paymentStatus(none, [])).toEqual({ kind: "free" });
+  });
+});
+
+describe("paymentStatus with a series invoice", () => {
+  const none = { amount_paid_cents: null, payment_method: null };
+  it("uses a sibling's open invoice", () => {
+    expect(paymentStatus(none, [], { status: "open", hosted_invoice_url: "s" })).toEqual({
+      kind: "invoiced",
+      url: "s",
+      viaSeries: true,
+    });
+  });
+  it("uses a sibling's paid invoice", () => {
+    expect(paymentStatus(none, [], { status: "paid", hosted_invoice_url: "s" })).toEqual({
+      kind: "paid",
+      amountCents: null,
+      method: "stripe",
+      viaSeries: true,
+    });
+  });
+  it("prefers the booking's own state", () => {
+    expect(
+      paymentStatus({ amount_paid_cents: 500, payment_method: "stripe" }, [], {
+        status: "paid",
+        hosted_invoice_url: "s",
+      }),
+    ).toEqual({ kind: "paid", amountCents: 500, method: "stripe" });
+    expect(
+      paymentStatus(none, [{ status: "open", hosted_invoice_url: "o" }], {
+        status: "paid",
+        hosted_invoice_url: "s",
+      }),
+    ).toEqual({ kind: "invoiced", url: "o" });
+  });
+});
+
+describe("pickCoveringInvoice", () => {
+  const b = { id: "b2", start_time: "2026-12-13T17:00:00.000Z" };
+  const inv = (booking_id: string, status: string, linkedStartTime: string) => ({
+    booking_id,
+    status,
+    linkedStartTime,
+  });
+  it("returns null with nothing live", () => {
+    expect(pickCoveringInvoice(b, [])).toBeNull();
+    expect(pickCoveringInvoice(b, [inv("b2", "void", b.start_time)])).toBeNull();
+  });
+  it("prefers the booking's own invoice", () => {
+    const own = inv("b2", "open", b.start_time);
+    const sib = inv("b1", "paid", "2026-12-06T17:00:00.000Z");
+    expect(pickCoveringInvoice(b, [sib, own])).toEqual({ invoice: own, viaSeries: false });
+  });
+  it("uses an earlier sibling's invoice", () => {
+    const sib = inv("b1", "open", "2026-12-06T17:00:00.000Z");
+    expect(pickCoveringInvoice(b, [sib])).toEqual({ invoice: sib, viaSeries: true });
+  });
+  it("ignores a later sibling's invoice", () => {
+    expect(pickCoveringInvoice(b, [inv("b3", "open", "2026-12-20T17:00:00.000Z")])).toBeNull();
+  });
+  it("prefers paid over open", () => {
+    const open = inv("b1", "open", "2026-12-06T17:00:00.000Z");
+    const paid = inv("b0", "paid", "2026-11-29T17:00:00.000Z");
+    expect(pickCoveringInvoice(b, [open, paid])?.invoice).toBe(paid);
+  });
+});
+
+describe("splitAmountCents", () => {
+  it("splits evenly", () => {
+    expect(splitAmountCents(30000, 3)).toEqual([10000, 10000, 10000]);
+  });
+  it("puts the remainder on the first", () => {
+    expect(splitAmountCents(10000, 3)).toEqual([3334, 3333, 3333]);
+    expect(splitAmountCents(10001, 4).reduce((a, n) => a + n, 0)).toBe(10001);
+  });
+  it("handles one and zero", () => {
+    expect(splitAmountCents(4200, 1)).toEqual([4200]);
+    expect(splitAmountCents(4200, 0)).toEqual([]);
+  });
+});
+
+describe("isUuid", () => {
+  it("accepts UUIDs only", () => {
+    expect(isUuid("0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(true);
+    expect(isUuid("not-a-uuid")).toBe(false);
+    expect(isUuid("")).toBe(false);
+  });
+});
+
+describe("sanitizeSearchQuery", () => {
+  it("strips PostgREST filter syntax", () => {
+    expect(sanitizeSearchQuery(' a,b(c)%d*e"f\\g:h ')).toBe("abcdefgh");
+  });
+});
+
+describe("isPaidViaInvoice", () => {
+  it("detects invoice payments", () => {
+    expect(
+      isPaidViaInvoice({ payment_method: "stripe", payment_intent_id: null, amount_paid_cents: 100 }),
+    ).toBe(true);
+    expect(
+      isPaidViaInvoice({ payment_method: "stripe", payment_intent_id: "pi_1", amount_paid_cents: 100 }),
+    ).toBe(false);
+    expect(
+      isPaidViaInvoice({ payment_method: "cash", payment_intent_id: null, amount_paid_cents: 100 }),
+    ).toBe(false);
+    expect(
+      isPaidViaInvoice({ payment_method: "stripe", payment_intent_id: null, amount_paid_cents: null }),
+    ).toBe(false);
   });
 });

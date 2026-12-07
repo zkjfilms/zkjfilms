@@ -21,9 +21,11 @@ export function PaymentBadge({
       payment.amountCents !== null ? `Paid ${formatCents(payment.amountCents)}` : "Paid",
     ];
     if (payment.method) parts.push(capitalize(payment.method));
+    if (payment.viaSeries) parts.push("(series)");
     return <span className={BADGE}>{parts.join(" · ")}</span>;
   }
   if (payment.kind === "invoiced") {
+    const label = payment.viaSeries ? "Invoiced (series)" : "Invoiced";
     return link && payment.url ? (
       <a
         href={payment.url}
@@ -31,10 +33,10 @@ export function PaymentBadge({
         rel="noopener noreferrer"
         className={`${BADGE} hover:text-foreground`}
       >
-        Invoiced
+        {label}
       </a>
     ) : (
-      <span className={BADGE}>Invoiced</span>
+      <span className={BADGE}>{label}</span>
     );
   }
   return <span className={BADGE}>Free</span>;

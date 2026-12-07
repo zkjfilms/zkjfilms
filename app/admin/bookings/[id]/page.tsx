@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/seo";
 import { paymentStatus } from "@/lib/adminBooking";
+import { findSeriesInvoice, type CoveringInvoice } from "@/lib/adminBookingQuery";
 import BookingDetail from "./BookingDetail";
 
 // robots noindex is inherited from app/admin/layout.tsx.
@@ -44,6 +45,16 @@ export default async function AdminBookingPage({
   if (siblingsRes.error) console.error("Supabase series load failed:", siblingsRes.error);
   if (typesRes.error) console.error("Supabase appointment types failed:", typesRes.error);
 
+  // A series is billed on one invoice linked to its first booking, so a
+  // later booking's own invoice list is empty — look across the series.
+  let seriesInvoice: CoveringInvoice | null = null;
+  try {
+    const covering = await findSeriesInvoice(supabase, row);
+    if (covering?.viaSeries) seriesInvoice = covering;
+  } catch (err) {
+    console.error("Supabase series invoice lookup failed:", err);
+  }
+
   const { appointment_types: type, invoices, ...booking } = row;
   const invoiceList = (invoices ?? []) as {
     status: string;
@@ -60,7 +71,7 @@ export default async function AdminBookingPage({
         types={typesRes.data ?? []}
         siblings={siblingsRes.data ?? []}
         invoices={invoiceList}
-        payment={paymentStatus(booking, invoiceList)}
+        payment={paymentStatus(booking, invoiceList, seriesInvoice)}
         manageUrl={`${SITE_URL}/manage/${booking.booking_token}`}
         stripeUrl={
           booking.payment_intent_id

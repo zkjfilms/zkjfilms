@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isRealDate } from "@/lib/adminBooking";
 import { invoiceAdminBookings } from "@/lib/adminBookingInvoice";
+import { findSeriesInvoice } from "@/lib/adminBookingQuery";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -50,6 +51,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   if (booking.amount_paid_cents) {
     return Response.json({ error: "This booking is already paid." }, { status: 409 });
+  }
+  try {
+    if (await findSeriesInvoice(supabase, booking)) {
+      return Response.json({ error: "This booking already has an invoice." }, { status: 409 });
+    }
+  } catch (err) {
+    console.error("admin invoice existing-invoice lookup failed:", err);
+    return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
 
   const targets = [booking];

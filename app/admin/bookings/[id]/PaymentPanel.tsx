@@ -15,14 +15,14 @@ import {
 export default function PaymentPanel({
   id,
   defaultCents,
-  paid,
+  canRecord,
   canClear,
   showInvoice,
   inSeries,
 }: {
   id: string;
   defaultCents: number | null;
-  paid: boolean;
+  canRecord: boolean; // unpaid and no open invoice (own or series)
   canClear: boolean; // paid with a non-Stripe method
   showInvoice: boolean; // unpaid and no open invoice
   inSeries: boolean;
@@ -104,7 +104,7 @@ export default function PaymentPanel({
 
   return (
     <div className="space-y-6">
-      {!paid && (
+      {canRecord && (
         <div className="space-y-3">
           <p className={LABEL}>Record payment</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

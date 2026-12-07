@@ -1,5 +1,6 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { getStripeClient } from "@/lib/stripe";
+import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
 import { deleteGoogleCalendarEvent } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
@@ -45,6 +46,13 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
       // paid booking with no refund and no notification to either side.
       console.error(`Google Calendar delete failed for booking ${booking.id} (cancellation still proceeding):`, err);
     }
+  }
+
+  // An open invoice on a canceled booking must not stay payable. Non-fatal
+  // (the cancellation has committed); failures are logged inside.
+  const invoiceErrors = await voidOpenInvoicesForBooking(supabase, booking.id);
+  if (invoiceErrors.length > 0) {
+    console.error(`Open invoice void failed for canceled booking ${booking.id}:`, invoiceErrors);
   }
 
   // Note: this does NOT touch discount_codes.redemption_count. Canceling

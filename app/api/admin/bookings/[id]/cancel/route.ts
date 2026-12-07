@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { getStripeClient } from "@/lib/stripe";
 import { sendBookingCanceledEmail } from "@/lib/email";
+import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
 import { deleteGoogleCalendarEvent } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
@@ -56,6 +57,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const canceledIds: string[] = [];
   const refundErrors: { id: string; error: string }[] = [];
+  const invoiceErrors: { id: string; error: string }[] = [];
   let emailsSent = 0;
 
   for (const target of targets) {
@@ -88,6 +90,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
     }
 
+    // A canceled booking's open invoice must not stay payable.
+    for (const error of await voidOpenInvoicesForBooking(supabase, target.id)) {
+      invoiceErrors.push({ id: target.id, error });
+    }
+
     let refundedCents: number | null = null;
     if (refund && target.payment_intent_id) {
       try {
@@ -116,5 +123,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
   }
 
-  return Response.json({ ok: true, canceledIds, emailsSent, refundErrors });
+  return Response.json({ ok: true, canceledIds, emailsSent, refundErrors, invoiceErrors });
 }

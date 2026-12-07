@@ -10,12 +10,14 @@ export default function CancelPanel({
   inSeries,
   refundCents,
   hasPaymentIntent,
+  paidViaInvoice,
   onClose,
 }: {
   id: string;
   inSeries: boolean;
   refundCents: number | null;
   hasPaymentIntent: boolean;
+  paidViaInvoice: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -25,6 +27,7 @@ export default function CancelPanel({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [refundErrors, setRefundErrors] = useState<{ id: string; error: string }[]>([]);
+  const [invoiceErrors, setInvoiceErrors] = useState<{ id: string; error: string }[]>([]);
   const [done, setDone] = useState<string | null>(null);
 
   async function confirm() {
@@ -50,6 +53,7 @@ export default function CancelPanel({
         `Canceled ${n} booking${n === 1 ? "" : "s"}; ${data.emailsSent ?? 0} email${data.emailsSent === 1 ? "" : "s"} sent.`,
       );
       setRefundErrors(data.refundErrors ?? []);
+      setInvoiceErrors(data.invoiceErrors ?? []);
       router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");
@@ -65,6 +69,11 @@ export default function CancelPanel({
         {refundErrors.map((r) => (
           <p key={r.id} className="text-xs text-red-700">
             Refund failed: {r.error}
+          </p>
+        ))}
+        {invoiceErrors.map((r, i) => (
+          <p key={`${r.id}-${i}`} className="text-xs text-red-700">
+            Couldn&apos;t void the open invoice: {r.error}
           </p>
         ))}
       </div>
@@ -91,6 +100,9 @@ export default function CancelPanel({
           />
           {refundCents ? `Refund ${formatCents(refundCents)} to their card` : "Refund to their card"}
         </label>
+      )}
+      {!hasPaymentIntent && paidViaInvoice && (
+        <p className="text-sm text-muted">Paid via invoice — refund it in Stripe if needed.</p>
       )}
       {inSeries && (
         <fieldset className="space-y-1 text-sm text-foreground">

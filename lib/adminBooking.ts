@@ -208,13 +208,17 @@ export function seriesDates(date: string, repeat: RepeatInput | null): string[] 
 }
 
 export type PaymentStatus =
-  | { kind: "paid"; amountCents: number | null; method: string | null }
-  | { kind: "invoiced"; url: string | null }
+  | { kind: "paid"; amountCents: number | null; method: string | null; viaSeries?: boolean }
+  | { kind: "invoiced"; url: string | null; viaSeries?: boolean }
   | { kind: "free" };
 
+// `seriesInvoice` is an open/paid invoice linked to another booking in the
+// same series that covers this one (see pickCoveringInvoice) — a repeat
+// series is billed on a single invoice linked to its first booking.
 export function paymentStatus(
   b: { amount_paid_cents: number | null; payment_method: string | null },
   invoices: { status: string; hosted_invoice_url: string | null }[],
+  seriesInvoice: { status: string; hosted_invoice_url: string | null } | null = null,
 ): PaymentStatus {
   if (b.amount_paid_cents !== null && b.amount_paid_cents > 0) {
     return { kind: "paid", amountCents: b.amount_paid_cents, method: b.payment_method };
@@ -224,7 +228,64 @@ export function paymentStatus(
   }
   const open = invoices.find((i) => i.status === "open");
   if (open) return { kind: "invoiced", url: open.hosted_invoice_url };
+  if (seriesInvoice?.status === "paid") {
+    return { kind: "paid", amountCents: null, method: "stripe", viaSeries: true };
+  }
+  if (seriesInvoice?.status === "open") {
+    return { kind: "invoiced", url: seriesInvoice.hosted_invoice_url, viaSeries: true };
+  }
   return { kind: "free" };
+}
+
+export type CandidateInvoice = {
+  status: string;
+  booking_id: string;
+  // start_time of the booking the invoice is linked to
+  linkedStartTime: string;
+};
+
+// Picks the open or paid invoice that covers a booking: one linked to the
+// booking itself wins; otherwise one linked to an earlier-or-same-time
+// sibling in its series (series invoices are linked to their first booking
+// and cover the sessions after it). Paid beats open within each group.
+export function pickCoveringInvoice<T extends CandidateInvoice>(
+  booking: { id: string; start_time: string },
+  invoices: T[],
+): { invoice: T; viaSeries: boolean } | null {
+  const live = invoices.filter((i) => i.status === "open" || i.status === "paid");
+  const best = (list: T[]) => list.find((i) => i.status === "paid") ?? list[0] ?? null;
+  const own = best(live.filter((i) => i.booking_id === booking.id));
+  if (own) return { invoice: own, viaSeries: false };
+  const sibling = best(
+    live.filter(
+      (i) =>
+        i.booking_id !== booking.id &&
+        Date.parse(i.linkedStartTime) <= Date.parse(booking.start_time),
+    ),
+  );
+  return sibling ? { invoice: sibling, viaSeries: true } : null;
+}
+
+// Splits an invoice's paid total across the bookings it covered so the
+// per-booking amount_paid_cents still sums to what the client paid. Any
+// remainder cent(s) go on the first booking.
+export function splitAmountCents(totalCents: number, count: number): number[] {
+  if (count <= 0) return [];
+  const each = Math.floor(totalCents / count);
+  const out = Array.from({ length: count }, () => each);
+  out[0] += totalCents - each * count;
+  return out;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function isUuid(v: string): boolean {
+  return UUID_RE.test(v);
+}
+
+// Strips characters that would break or alter a PostgREST `.or()` filter
+// built from free-text search input.
+export function sanitizeSearchQuery(q: string): string {
+  return q.replace(/[,()%*"\\:]/g, "").trim();
 }
 
 export function timeToMinutes(t: string): number {
@@ -241,4 +302,14 @@ export function isRealDate(date: string): boolean {
 export function isRealTime(t: string): boolean {
   const [h, m] = t.split(":").map(Number);
   return h <= 23 && m <= 59;
+}
+
+// A Stripe payment with no Checkout payment intent came through an
+// invoice — those are refunded from the Stripe dashboard, not here.
+export function isPaidViaInvoice(b: {
+  payment_method: string | null;
+  payment_intent_id: string | null;
+  amount_paid_cents: number | null;
+}): boolean {
+  return b.payment_method === "stripe" && !b.payment_intent_id && b.amount_paid_cents !== null;
 }

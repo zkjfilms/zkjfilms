@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
   resolveHoursForDate,
@@ -7,6 +8,7 @@ import {
   type AvailabilityOverride,
 } from "@/lib/scheduling";
 import type { ClashBooking } from "@/lib/adminBookingClashes";
+import { pickCoveringInvoice } from "@/lib/adminBooking";
 
 // Minutes since business-local midnight of `date`. Computed from the real
 // UTC instant of local midnight, so DST-change days (23/25 hours) are exact.
@@ -81,5 +83,57 @@ export async function loadDayContext(date: string): Promise<{
       status: b.status,
       pendingExpiresAt: b.pending_expires_at ?? null,
     })),
+  };
+}
+
+export type CoveringInvoice = {
+  id: string;
+  booking_id: string;
+  status: "open" | "paid";
+  hosted_invoice_url: string | null;
+  stripe_invoice_id: string;
+  viaSeries: boolean;
+};
+
+// The open or paid invoice that covers this booking: one linked to the
+// booking itself, or — for a repeat series, which is billed on a single
+// invoice linked to its first booking — one linked to an earlier booking
+// in the same series. Throws on query errors so callers never mistake a
+// failed read for "not invoiced".
+export async function findSeriesInvoice(
+  supabase: SupabaseClient,
+  booking: { id: string; start_time: string; series_id: string | null },
+): Promise<CoveringInvoice | null> {
+  const startById = new Map<string, string>([[booking.id, booking.start_time]]);
+  if (booking.series_id) {
+    const { data: siblings, error } = await supabase
+      .from("bookings")
+      .select("id, start_time")
+      .eq("series_id", booking.series_id)
+      .neq("id", booking.id);
+    if (error) throw error;
+    for (const s of siblings ?? []) startById.set(s.id, s.start_time);
+  }
+
+  const { data: invoices, error } = await supabase
+    .from("invoices")
+    .select("id, booking_id, status, hosted_invoice_url, stripe_invoice_id")
+    .in("booking_id", [...startById.keys()])
+    .in("status", ["open", "paid"]);
+  if (error) throw error;
+
+  const picked = pickCoveringInvoice(
+    booking,
+    (invoices ?? []).map((i) => ({ ...i, linkedStartTime: startById.get(i.booking_id) ?? "" })),
+  );
+  if (!picked) return null;
+  const i = picked.invoice;
+  return {
+    id: i.id,
+    booking_id: i.booking_id,
+    status: i.status as CoveringInvoice["status"],
+    hosted_invoice_url: i.hosted_invoice_url,
+    stripe_invoice_id: i.stripe_invoice_id,
+    viaSeries: picked.viaSeries,
   };
 }

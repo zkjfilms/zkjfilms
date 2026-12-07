@@ -10,6 +10,7 @@ import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { sendInvoiceBookingsConfirmedEmail, sendInvoiceBookingConflictEmail } from "@/lib/email";
 import { lineBookingsFromMetadata } from "@/lib/invoices";
+import { splitAmountCents } from "@/lib/adminBooking";
 
 type InvoiceRow = {
   id: string;
@@ -170,12 +171,7 @@ export async function handleInvoicePaid(invoice: Stripe.Invoice): Promise<{ retr
   // Record payment on an admin-invoiced booking. The `.is(null)` guard makes
   // a redelivered event a no-op.
   if (data.booking_id) {
-    const { error: payError } = await supabase
-      .from("bookings")
-      .update({ amount_paid_cents: invoice.amount_paid, payment_method: "stripe" })
-      .eq("id", data.booking_id)
-      .is("amount_paid_cents", null);
-    if (payError) console.error("Failed to record invoice payment on booking:", payError);
+    await recordInvoicePayment(supabase, data.id, data.booking_id, invoice.amount_paid);
   }
 
   // Bookings deferred until payment ride along in this invoice's Stripe
@@ -303,4 +299,65 @@ export async function handleInvoiceMarkedUncollectible(invoice: Stripe.Invoice):
     return { retry: false };
   }
   return { retry: false };
+}
+
+// A repeat series is billed on one invoice linked only to its first
+// booking, so the payment is spread across every booking it covered: the
+// linked one plus the confirmed, still-unpaid series bookings from it
+// onward (capped at the invoice's line-item count — one line per session).
+// The total is split evenly with any remainder on the first, so per-booking
+// amounts still sum to what the client paid. Every write is guarded by
+// `.is("amount_paid_cents", null)`, so a redelivered event is a no-op.
+async function recordInvoicePayment(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  invoiceId: string,
+  bookingId: string,
+  amountPaidCents: number,
+): Promise<void> {
+  const covered: string[] = [bookingId];
+  try {
+    const { data: linked, error: linkedError } = await supabase
+      .from("bookings")
+      .select("id, start_time, series_id")
+      .eq("id", bookingId)
+      .maybeSingle();
+    if (linkedError) throw linkedError;
+    if (linked?.series_id) {
+      const [siblingsRes, linesRes] = await Promise.all([
+        supabase
+          .from("bookings")
+          .select("id")
+          .eq("series_id", linked.series_id)
+          .eq("status", "confirmed")
+          .gte("start_time", linked.start_time)
+          .neq("id", bookingId)
+          .is("amount_paid_cents", null)
+          .order("start_time", { ascending: true }),
+        supabase
+          .from("invoice_line_items")
+          .select("id", { count: "exact", head: true })
+          .eq("invoice_id", invoiceId),
+      ]);
+      if (siblingsRes.error) throw siblingsRes.error;
+      if (linesRes.error) console.error("Invoice line-item count failed:", linesRes.error);
+      const siblings = (siblingsRes.data ?? []).map((b) => b.id);
+      const maxSiblings = linesRes.count ? Math.max(0, linesRes.count - 1) : siblings.length;
+      covered.push(...siblings.slice(0, maxSiblings));
+    }
+  } catch (err) {
+    // Fall back to recording the whole amount on the linked booking.
+    console.error("Series lookup for invoice payment failed:", err);
+  }
+
+  const amounts = splitAmountCents(amountPaidCents, covered.length);
+  for (let i = 0; i < covered.length; i++) {
+    const { error: payError } = await supabase
+      .from("bookings")
+      .update({ amount_paid_cents: amounts[i], payment_method: "stripe" })
+      .eq("id", covered[i])
+      .is("amount_paid_cents", null);
+    if (payError) {
+      console.error(`Failed to record invoice payment on booking ${covered[i]}:`, payError);
+    }
+  }
 }
