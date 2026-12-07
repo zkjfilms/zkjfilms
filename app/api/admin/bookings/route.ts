@@ -170,17 +170,19 @@ export async function POST(request: Request) {
   }
 
   // The first booking carries the document for the whole series.
-  let document = { created: false, emailed: false };
+  let document = { created: false, emailed: false, signed: false };
   try {
     await deliverBookingDocument(created[0].id, { send: payload.sendDocument });
     const { data: docs } = await supabase
       .from("contracts")
-      .select("email_sent")
+      .select("email_sent, signed")
       .eq("booking_id", created[0].id)
       .eq("signer_role", "primary")
       .is("voided_at", null)
       .limit(1);
-    if (docs && docs.length > 0) document = { created: true, emailed: docs[0].email_sent === true };
+    if (docs && docs.length > 0) {
+      document = { created: true, emailed: docs[0].email_sent === true, signed: docs[0].signed === true };
+    }
   } catch (err) {
     console.error("Admin booking document delivery failed:", err);
   }

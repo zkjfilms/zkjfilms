@@ -581,27 +581,35 @@ export async function sendDocumentSigningEmail(params: {
   signerName: string;
   title: string;
   url: string;
-  sessionWhen: string;
+  sessionWhen: string | null; // null: sent before anything was booked
   role: "primary" | "partner";
   primaryName?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const partner = params.role === "partner";
+  const inquiry = !params.sessionWhen && !partner;
   const subject = partner
     ? `Please sign your model release for ${params.primaryName || "your partner"}'s session`
-    : "Please sign your model release before your session";
+    : inquiry
+      ? "My model release — have a look before we book"
+      : "Please sign your model release before your session";
   return sendClientEmail({
     to: params.to,
     subject,
     content: {
       preheader: `Your ${params.title.toLowerCase()} is ready to review and sign.`,
       eyebrow: params.title,
-      heading: "Your release is ready to sign",
+      heading: inquiry ? "Here's my model release" : "Your release is ready to sign",
       greeting: `Hi ${firstName(params.signerName)},`,
-      intro: [
-        partner
-          ? `You're joining a session on ${params.sessionWhen}. Before the session, please take a moment to review and sign your ${params.title.toLowerCase()} — it only takes a minute.`
-          : `Before your session on ${params.sessionWhen}, please take a moment to review and sign your ${params.title.toLowerCase()} — it only takes a minute.`,
-      ],
+      intro: inquiry
+        ? [
+            "Thanks for reaching out. Here's my model release so you know exactly what to expect before we book.",
+            "You can choose what you're comfortable with and sign whenever you're ready. If you book, it carries over to your session automatically.",
+          ]
+        : [
+            partner
+              ? `You're joining a session${params.sessionWhen ? ` on ${params.sessionWhen}` : ""}. Before the session, please take a moment to review and sign your ${params.title.toLowerCase()} — it only takes a minute.`
+              : `Before your session on ${params.sessionWhen}, please take a moment to review and sign your ${params.title.toLowerCase()} — it only takes a minute.`,
+          ],
       button: { label: "Review & sign", url: params.url },
       outro: ["If you have any questions, simply reply to this email."],
     },
@@ -617,6 +625,7 @@ export async function sendDocumentSignedEmails(params: {
   role: "primary" | "partner";
   primaryName?: string | null;
   sessionDate: string; // YYYY-MM-DD, business-local
+  hasSession?: boolean; // false: signed before anything was booked
   summary: { groupLabel: string; selected: string[] }[];
   pdf: Uint8Array;
 }): Promise<{ client: { ok: true } | { ok: false; error: string }; owner: { ok: true } | { ok: false; error: string } }> {
@@ -645,13 +654,17 @@ export async function sendDocumentSignedEmails(params: {
     to: BUSINESS.email,
     subject: partner
       ? `Partner release signed — ${params.signerName} (for ${params.primaryName || "client"}'s session)`
-      : `Model release signed — ${params.signerName}, ${params.sessionDate}`,
+      : params.hasSession === false
+        ? `Model release signed — ${params.signerName} (no session booked yet)`
+        : `Model release signed — ${params.signerName}, ${params.sessionDate}`,
     content: {
       preheader: `${params.signerName} signed their model release.`,
       eyebrow: params.title,
       heading: partner ? "Partner release signed" : "Model release signed",
       intro: [
-        `${params.signerName} signed${partner ? ` as a partner for ${params.primaryName || "the client"}'s session` : ""} (session ${params.sessionDate}).`,
+        params.hasSession === false && !partner
+          ? `${params.signerName} signed before booking. It will attach to their session automatically when they book with this email.`
+          : `${params.signerName} signed${partner ? ` as a partner for ${params.primaryName || "the client"}'s session` : ""} (session ${params.sessionDate}).`,
         ...params.summary.map((g) => `${g.groupLabel}: ${g.selected.length ? g.selected.join(", ") : "none"}`),
         "The signed PDF is attached.",
       ],

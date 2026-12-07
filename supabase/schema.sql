@@ -855,3 +855,15 @@ This agreement is governed by the laws of Missouri. If any part is found unenfor
 where template_type = 'model_release' and content not like '%{{field:medium}}%';
 
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Inquiry releases (2026-12-07): a release sent from Admin → Leads before the
+-- client books. Only these can attach to a later booking from the same
+-- person; releases made by hand in New contract never do. Re-runnable.
+-- ---------------------------------------------------------------------------
+alter table contracts add column if not exists inquiry boolean not null default false;
+create index if not exists contracts_inquiry_unlinked_idx
+  on contracts (template_type, lower(client_email))
+  where inquiry and booking_id is null and voided_at is null;
+
+notify pgrst, 'reload schema';

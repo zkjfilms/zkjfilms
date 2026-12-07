@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
-import { formatDate } from "@/lib/format";
+import { formatBusinessDate, formatDate } from "@/lib/format";
 import type { LeadStatus } from "@/lib/leads";
 import LeadActions from "./LeadActions";
 import AddLeadForm from "./AddLeadForm";
+import LeadRelease, { type LeadReleaseStatus } from "./LeadRelease";
 import { requireAdmin } from "@/lib/adminAccess";
+import { SITE_URL } from "@/lib/seo";
+import { leadReleaseState, sameSigner } from "@/lib/documents/delivery";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -39,6 +42,54 @@ export default async function AdminLeadsPage() {
     console.error("Supabase leads list failed:", error);
   }
 
+  // Model releases sent to these leads (matched by email; see LeadRelease).
+  const emails = [...new Set((leads ?? []).map((l: LeadRow) => l.email.trim().toLowerCase()))];
+  type ReleaseRow = {
+    id: string;
+    client_name: string;
+    client_email: string | null;
+    signed: boolean;
+    signed_at: string | null;
+    email_sent_at: string | null;
+    created_at: string;
+    booking_id: string | null;
+    appointment_date: string | null;
+  };
+  let releases: ReleaseRow[] = [];
+  let releasesFailed = false;
+  if (emails.length > 0) {
+    const { data, error: releaseError } = await supabase
+      .from("contracts")
+      .select("id, client_name, client_email, signed, signed_at, email_sent_at, created_at, booking_id, appointment_date")
+      .eq("template_type", "model_release")
+      .eq("signer_role", "primary")
+      .is("voided_at", null)
+      .not("form_schema", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (releaseError) {
+      console.error("Leads: release lookup failed:", releaseError);
+      releasesFailed = true;
+    } else {
+      const wanted = new Set(emails);
+      releases = ((data ?? []) as ReleaseRow[]).filter((r) => wanted.has((r.client_email ?? "").trim().toLowerCase()));
+    }
+  }
+  const now = new Date();
+  function releaseFor(email: string, name: string): LeadReleaseStatus | null {
+    const theirs = releases.filter((r) => sameSigner(r.client_name, name));
+    const { open, signed } = leadReleaseState(theirs, email, now);
+    const row = open ?? signed;
+    if (!row) return null;
+    return {
+      id: row.id,
+      signed: row.signed,
+      sentOn: row.email_sent_at ? formatBusinessDate(row.email_sent_at) : null,
+      signedOn: row.signed_at ? formatBusinessDate(row.signed_at) : null,
+      booked: Boolean(row.booking_id),
+    };
+  }
+
   return (
     <div className="mx-auto w-full max-w-6xl px-6 py-16 sm:px-10">
       <div className="mb-10">
@@ -67,7 +118,7 @@ export default async function AdminLeadsPage() {
                 <th className="py-3 pr-4 font-normal">Message</th>
                 <th className="py-3 pr-4 font-normal">Received</th>
                 <th className="py-3 pr-4 font-normal">Source</th>
-                <th className="py-3 font-normal">Status / Notes</th>
+                <th className="py-3 font-normal">Status / Notes / Release</th>
               </tr>
             </thead>
             <tbody>
@@ -98,6 +149,17 @@ export default async function AdminLeadsPage() {
                       status={lead.status}
                       notes={lead.notes}
                     />
+                    {!releasesFailed && (() => {
+                      const release = releaseFor(lead.email, lead.name);
+                      return (
+                        <LeadRelease
+                          leadId={lead.id}
+                          email={lead.email}
+                          release={release}
+                          signUrl={release && !release.signed ? `${SITE_URL}/sign/${release.id}` : null}
+                        />
+                      );
+                    })()}
                   </td>
                 </tr>
               ))}

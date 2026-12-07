@@ -83,7 +83,7 @@ async function findActivePrimary(booking: BookingForDoc, templateType: string): 
 }
 
 async function insertDocument(
-  booking: BookingForDoc,
+  booking: BookingForDoc | null,
   documentType: string,
   schema: DocumentSchema,
   role: "primary" | "partner",
@@ -108,8 +108,8 @@ async function insertDocument(
   const contractText = fillTemplate(content, {
     clientName: signerName,
     clientEmail: signerEmail ?? "",
-    sessionType: typeOf(booking)?.name ?? "",
-    sessionDate: formatTimeRange(booking.start_time, booking.end_time),
+    sessionType: booking ? (typeOf(booking)?.name ?? "") : "",
+    sessionDate: booking ? formatTimeRange(booking.start_time, booking.end_time) : "",
   });
   const { data, error } = await supabase
     .from("contracts")
@@ -119,10 +119,11 @@ async function insertDocument(
       client_email: signerEmail,
       contract_text: contractText,
       form_schema: schema,
-      booking_id: booking.id,
-      series_id: booking.series_id,
+      ...(booking ? {} : { inquiry: true }),
+      booking_id: booking?.id ?? null,
+      series_id: booking?.series_id ?? null,
       signer_role: role,
-      appointment_date: booking.start_time,
+      appointment_date: booking?.start_time ?? null,
     })
     .select(ROW_COLUMNS)
     .single();
@@ -130,6 +131,130 @@ async function insertDocument(
     return { ok: false, error: error?.message ?? "Insert failed.", code: error?.code };
   }
   return { ok: true, row: data as DocumentRow };
+}
+
+// How far back an inquiry release (sent before booking) can be picked up by a
+// new booking from the same email.
+const INQUIRY_ADOPT_DAYS = 365;
+
+/** A PostgREST `ilike` pattern that matches `value` exactly, case-insensitive
+ *  (escapes the LIKE wildcards \\ % _ and PostgREST's *). */
+export function ilikeExact(value: string): string {
+  return value.trim().replace(/[\\%_*]/g, (c) => `\\${c}`);
+}
+
+function nameTokens(name: string): string[] {
+  return name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9\s'-]/g, "").split(/\s+/).filter(Boolean);
+}
+
+/** Whether two names plausibly belong to the same person: same first name,
+ *  and the same last name when both include one ("Jane" ~ "Jane Doe", but not
+ *  "Jane Doe" ~ "Jane Smith" or "John Doe"). Keeps a shared inbox from
+ *  attaching one person's release to another's booking. */
+export function sameSigner(a: string, b: string): boolean {
+  const x = nameTokens(a);
+  const y = nameTokens(b);
+  if (x.length === 0 || y.length === 0 || x[0] !== y[0]) return false;
+  if (x.length > 1 && y.length > 1 && x[x.length - 1] !== y[y.length - 1]) return false;
+  return true;
+}
+
+/** Chooses the inquiry release a booking should adopt: same email (case-
+ *  insensitive) and the same person by name; signed ones first, then the
+ *  newest. Pure, for testing. */
+export function pickInquiryDocument<T extends { client_email: string | null; client_name: string; signed: boolean; created_at: string }>(
+  rows: T[],
+  email: string,
+  name: string,
+): T | null {
+  const target = email.trim().toLowerCase();
+  const matches = rows.filter(
+    (r) => (r.client_email ?? "").trim().toLowerCase() === target && sameSigner(r.client_name, name),
+  );
+  matches.sort((a, b) => Number(b.signed) - Number(a.signed) || b.created_at.localeCompare(a.created_at));
+  return matches[0] ?? null;
+}
+
+/** Where a lead's release stands, from their (unvoided, primary) releases:
+ *  only releases not yet booked, or booked for a session still ahead, count.
+ *  `open` is the newest unsigned one (resend it rather than creating another);
+ *  `signed` the newest signed one. Releases for past sessions are ignored, so
+ *  a returning client can be sent a fresh one. Pure, for testing. */
+export function leadReleaseState<
+  T extends { client_email: string | null; signed: boolean; created_at: string; booking_id: string | null; appointment_date: string | null },
+>(rows: T[], email: string, now: Date): { open: T | null; signed: T | null } {
+  const target = email.trim().toLowerCase();
+  const mine = rows
+    .filter((r) => (r.client_email ?? "").trim().toLowerCase() === target)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // Not booked yet, or booked for a session that hasn't happened.
+  const current = (r: T) => !r.booking_id || !r.appointment_date || new Date(r.appointment_date) >= now;
+  return {
+    open: mine.find((r) => !r.signed && current(r)) ?? null,
+    signed: mine.find((r) => r.signed && current(r)) ?? null,
+  };
+}
+
+/** A release sent from Leads before the person booked becomes this booking's
+ *  document instead of a second one being created. Only inquiry releases
+ *  (contracts.inquiry) qualify — never ones made by hand in New contract. An
+ *  unsigned one is marked unsent so the booking's session email goes out. */
+async function adoptInquiryDocument(booking: BookingForDoc, documentType: string): Promise<DocumentRow | null> {
+  if (!booking.client_email) return null;
+  const supabase = getSupabaseClient();
+  const since = new Date(Date.now() - INQUIRY_ADOPT_DAYS * 86_400_000).toISOString();
+  const { data, error } = await supabase
+    .from("contracts")
+    .select(ROW_COLUMNS)
+    .eq("template_type", documentType)
+    .eq("signer_role", "primary")
+    .eq("inquiry", true)
+    .is("booking_id", null)
+    .is("voided_at", null)
+    .not("form_schema", "is", null)
+    .ilike("client_email", ilikeExact(booking.client_email))
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) {
+    console.error("document delivery: inquiry lookup failed:", error);
+    return null;
+  }
+  const pick = pickInquiryDocument((data ?? []) as DocumentRow[], booking.client_email, booking.client_name);
+  if (!pick) return null;
+  const { data: updated, error: updateError } = await supabase
+    .from("contracts")
+    .update({
+      booking_id: booking.id,
+      series_id: booking.series_id,
+      appointment_date: booking.start_time,
+      // The inquiry email didn't mention this session; send the booking's.
+      ...(pick.signed ? {} : { email_sent: false }),
+    })
+    .eq("id", pick.id)
+    .is("booking_id", null)
+    .select(ROW_COLUMNS)
+    .maybeSingle();
+  if (updateError) {
+    // 23505: another request linked a document to this booking first.
+    if (updateError.code !== "23505") console.error("document delivery: inquiry adopt failed:", updateError);
+    return null;
+  }
+  return (updated as DocumentRow | null) ?? null;
+}
+
+/** A release for someone who hasn't booked yet (a lead / inquiry). It links
+ *  to their booking automatically when they book with the same email. */
+export async function createInquiryDocument(params: {
+  documentType: string;
+  signerName: string;
+  signerEmail: string;
+}): Promise<{ ok: true; row: DocumentRow } | { ok: false; error: string }> {
+  const schema = getDocumentSchema(params.documentType);
+  if (!schema) return { ok: false, error: "Unknown document type." };
+  const result = await insertDocument(null, params.documentType, schema, "primary", params.signerName, params.signerEmail);
+  if (!result.ok) return { ok: false, error: result.error };
+  return result;
 }
 
 export async function ensureBookingDocument(bookingId: string): Promise<DocumentRow | null> {
@@ -156,6 +281,9 @@ export async function ensureBookingDocument(bookingId: string): Promise<Document
     }
     return existing;
   }
+
+  const adopted = await adoptInquiryDocument(booking, documentType);
+  if (adopted) return adopted;
 
   const result = await insertDocument(booking, documentType, schema, "primary", booking.client_name, booking.client_email);
   if (result.ok) return result.row;
@@ -247,7 +375,8 @@ export async function sendDocumentEmail(contractId: string): Promise<{ ok: true 
       signerName: row.client_name,
       title: schema?.title ?? "Model release",
       url: `${SITE_URL}/sign/${row.id}`,
-      sessionWhen: sessionWhen || "your upcoming session",
+      // null = sent before booking (inquiry wording).
+      sessionWhen: row.booking_id ? sessionWhen || "your upcoming session" : null,
       role,
       primaryName,
     });
@@ -327,7 +456,7 @@ export async function notifyDocumentSigned(contractId: string): Promise<void> {
     const { data: row, error } = await supabase
       .from("contracts")
       .select(
-        "id, template_type, client_name, contract_text, signed_at, signer_ip, signer_user_agent, signature_png, form_schema, form_data, signer_role, booking_id, appointment_date",
+        "id, template_type, client_name, contract_text, signed_at, signer_ip, signer_user_agent, signature_png, form_schema, form_data, signer_role, booking_id, appointment_date, inquiry",
       )
       .eq("id", contractId)
       .maybeSingle();
@@ -387,6 +516,7 @@ export async function notifyDocumentSigned(contractId: string): Promise<void> {
       role,
       primaryName,
       sessionDate,
+      hasSession: !(row.inquiry && !row.booking_id),
       summary: summarizeAnswers(schema, form.answers),
       pdf,
     });

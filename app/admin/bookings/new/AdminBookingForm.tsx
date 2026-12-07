@@ -45,7 +45,7 @@ type Result = {
   count: number;
   sentEmailRequested: boolean;
   invoiceRequested: boolean;
-  document: { created: boolean; emailed: boolean } | null;
+  document: { created: boolean; emailed: boolean; signed: boolean } | null;
 };
 
 const LABEL = "block text-xs uppercase tracking-[0.15em] text-muted";
@@ -217,7 +217,9 @@ export default function AdminBookingForm({
         count: data.bookingIds.length,
         sentEmailRequested: payload.sendEmail,
         invoiceRequested: payment.kind === "invoice",
-        document: data.document?.created ? { created: true, emailed: data.document.emailed === true } : null,
+        document: data.document?.created
+          ? { created: true, emailed: data.document.emailed === true, signed: data.document.signed === true }
+          : null,
       });
     } catch {
       setError("Something went wrong. Please try again.");
@@ -277,9 +279,11 @@ export default function AdminBookingForm({
         </p>
         {result.document && (
           <p className="text-sm text-muted">
-            {result.document.emailed
-              ? "Model release sent"
-              : "Model release created (not emailed) — copy the signing link from the booking page"}
+            {result.document.signed
+              ? "Model release already signed (sent before booking) — attached to this booking"
+              : result.document.emailed
+                ? "Model release sent"
+                : "Model release created (not emailed) — copy the signing link from the booking page"}
           </p>
         )}
         {result.invoiceRequested && (
