@@ -8,7 +8,14 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export function PaymentBadge({ payment }: { payment: PaymentStatus }) {
+export function PaymentBadge({
+  payment,
+  link = true,
+}: {
+  payment: PaymentStatus;
+  // Set false when rendered inside another link (e.g. list rows).
+  link?: boolean;
+}) {
   if (payment.kind === "paid") {
     const parts = [
       payment.amountCents !== null ? `Paid ${formatCents(payment.amountCents)}` : "Paid",
@@ -17,7 +24,7 @@ export function PaymentBadge({ payment }: { payment: PaymentStatus }) {
     return <span className={BADGE}>{parts.join(" · ")}</span>;
   }
   if (payment.kind === "invoiced") {
-    return payment.url ? (
+    return link && payment.url ? (
       <a
         href={payment.url}
         target="_blank"

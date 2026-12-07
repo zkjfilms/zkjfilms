@@ -193,7 +193,7 @@ export default function BookingList({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted">{b.typeName}</span>
-                <PaymentBadge payment={b.payment} />
+                <PaymentBadge payment={b.payment} link={false} />
                 {b.source === "admin" && <AdminBadge />}
                 {b.series_id && <RepeatsBadge />}
               </div>

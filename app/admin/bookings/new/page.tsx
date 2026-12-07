@@ -37,6 +37,7 @@ export default async function NewAdminBookingPage({
         </h1>
       </div>
       <AdminBookingForm
+        key={JSON.stringify(sp)}
         types={types ?? []}
         clients={clients}
         initial={{
