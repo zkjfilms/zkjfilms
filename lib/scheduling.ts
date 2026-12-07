@@ -215,6 +215,17 @@ export function utcIsoToBusinessDate(utcIso: string): string {
   );
 }
 
+// The "HH:MM" business-local clock time a UTC instant falls on (what an
+// <input type="time"> needs when editing an existing booking).
+export function utcIsoToBusinessTime(utcIso: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: BUSINESS_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(utcIso));
+}
+
 function getTimeZoneOffsetMs(date: Date, timeZone: string): number {
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone,
