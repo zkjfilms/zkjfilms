@@ -46,7 +46,18 @@ function ClientRow({ client }: { client: ClientRollup }) {
   return (
     <>
       <tr className="border-b border-border/60 align-top">
-        <td className="py-3 pr-4 text-foreground">{client.name}</td>
+        <td className="py-3 pr-4 text-foreground">
+          {(client.lastSession ?? client.nextSession) ? (
+            <Link
+              href={`/admin/clients/${(client.lastSession ?? client.nextSession)!.id}`}
+              className="hover:text-accent hover:underline"
+            >
+              {client.name}
+            </Link>
+          ) : (
+            client.name
+          )}
+        </td>
         <td className="py-3 pr-4 text-muted">
           {client.email ? (
             <a href={`mailto:${client.email}`} className="hover:text-foreground hover:underline">

@@ -88,6 +88,12 @@ export default function BookingDetail({
         <h1 className="mt-4 font-serif text-3xl italic text-foreground sm:text-4xl">
           {booking.client_name}
         </h1>
+        <Link
+          href={`/admin/clients/${booking.id}`}
+          className="mt-1 inline-block text-xs uppercase tracking-[0.15em] text-accent hover:underline"
+        >
+          Client history →
+        </Link>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.15em] text-muted">
             {booking.status}
