@@ -4,6 +4,7 @@ import { formatDate } from "@/lib/format";
 import type { LeadStatus } from "@/lib/leads";
 import LeadActions from "./LeadActions";
 import AddLeadForm from "./AddLeadForm";
+import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -23,6 +24,9 @@ type LeadRow = {
 };
 
 export default async function AdminLeadsPage() {
+  // The admin layout swaps in the login gate, but Next still renders this
+  // page into the RSC payload — so every page must check access itself.
+  if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
   const { data: leads, error } = await supabase
     .from("leads")

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import TemplateEditor from "./TemplateEditor";
+import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -10,6 +11,9 @@ export function generateMetadata(): Metadata {
 type TemplateRow = { template_type: string; content: string };
 
 export default async function AdminTemplatesPage() {
+  // The admin layout swaps in the login gate, but Next still renders this
+  // page into the RSC payload — so every page must check access itself.
+  if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
   const { data: templates, error } = await supabase
     .from("templates")

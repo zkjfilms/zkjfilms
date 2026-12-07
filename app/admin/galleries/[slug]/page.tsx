@@ -4,6 +4,7 @@ import { listGallery, type GalleryMedia, type GalleryZip } from "@/lib/r2";
 import GalleryPhotoGrid from "@/app/gallery/[slug]/GalleryPhotoGrid";
 import NotifyClientPanel from "./NotifyClientPanel";
 import { getConfirmedBookingClients } from "@/lib/clientDirectory";
+import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -15,6 +16,9 @@ export default async function AdminGalleryDetailPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  // The admin layout swaps in the login gate, but Next still renders this
+  // page into the RSC payload — so every page must check access itself.
+  if (!(await requireAdmin())) return null;
   const { slug } = await params;
   const supabase = getSupabaseClient();
 

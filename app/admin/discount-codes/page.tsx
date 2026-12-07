@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import DiscountCodeList from "./DiscountCodeList";
+import { requireAdmin } from "@/lib/adminAccess";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Discount Codes" };
 }
 
 export default async function DiscountCodesPage() {
+  // The admin layout swaps in the login gate, but Next still renders this
+  // page into the RSC payload — so every page must check access itself.
+  if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
   const [
     { data: discountCodes, error: discountCodesError },

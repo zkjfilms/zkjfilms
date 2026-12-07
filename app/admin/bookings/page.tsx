@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase";
 import BookingList from "./BookingList";
+import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -9,6 +10,9 @@ export function generateMetadata(): Metadata {
 }
 
 export default async function AdminBookingsPage() {
+  // The admin layout swaps in the login gate, but Next still renders this
+  // page into the RSC payload — so every page must check access itself.
+  if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("appointment_types")

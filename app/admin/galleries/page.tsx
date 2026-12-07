@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase";
 import { formatDate } from "@/lib/format";
+import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -42,6 +43,9 @@ const TONE_CLASSES = {
 } as const;
 
 export default async function AdminGalleriesPage() {
+  // The admin layout swaps in the login gate, but Next still renders this
+  // page into the RSC payload — so every page must check access itself.
+  if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
   const { data: galleries, error } = await supabase
     .from("galleries")

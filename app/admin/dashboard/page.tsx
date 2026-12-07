@@ -4,6 +4,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { formatDate } from "@/lib/format";
 import { formatTemplateType } from "@/lib/contracts";
 import EmailAction from "./EmailAction";
+import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -23,6 +24,9 @@ type ContractRow = {
 };
 
 export default async function AdminDashboardPage() {
+  // The admin layout swaps in the login gate, but Next still renders this
+  // page into the RSC payload — so every page must check access itself.
+  if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
   const { data: contracts, error } = await supabase
     .from("contracts")
