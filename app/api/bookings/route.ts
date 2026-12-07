@@ -3,7 +3,8 @@ import { fetchOpenSlotsForDate } from "@/lib/availabilityQuery";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { createFullPaymentCheckoutSession } from "@/lib/stripe";
 import { deliverBookingDocument } from "@/lib/documents/delivery";
-import { sendFreeBookingConfirmedEmail, sendBookingPaymentConfirmedEmail } from "@/lib/email";
+import { markLeadsBooked } from "@/lib/leadsServer";
+import { sendFreeBookingConfirmedEmail, sendBookingPaymentConfirmedEmail, notifyOwner } from "@/lib/email";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { turnstileFailureResponse, verifyTurnstileToken } from "@/lib/turnstile";
@@ -216,6 +217,9 @@ export async function POST(request: Request) {
       console.error("Confirmation email failed (booking still confirmed):", err);
     }
 
+    await notifyOwner({ kind: "booked", booking: { ...booking, appointment_types: { name: type.name } } });
+    await markLeadsBooked(supabase, booking.client_email);
+
     await deliverBookingDocument(booking.id, { send: true });
 
     try {
@@ -234,6 +238,7 @@ export async function POST(request: Request) {
   try {
     const session = await createFullPaymentCheckoutSession({
       bookingId: booking.id,
+      bookingToken: booking.booking_token,
       amountCents: finalAmountCents,
       appointmentTypeName: type.name,
       clientEmail: payload.clientEmail,

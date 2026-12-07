@@ -22,6 +22,7 @@ function toFormState(appointmentType: AppointmentType | null) {
       isPublic: true,
       color: DEFAULT_COLOR,
       bookingDocument: "",
+      description: "",
     };
   }
   return {
@@ -35,6 +36,7 @@ function toFormState(appointmentType: AppointmentType | null) {
     isPublic: appointmentType.is_public,
     color: appointmentType.color,
     bookingDocument: appointmentType.booking_document ?? "",
+    description: appointmentType.description ?? "",
   };
 }
 
@@ -55,7 +57,7 @@ export default function AppointmentTypeForm({
   const isEditing = appointmentType !== null;
 
   function handleChange(
-    e: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+    e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
   ) {
     const { name, value, type } = e.target;
     const checked = e.target instanceof HTMLInputElement && e.target.checked;
@@ -112,6 +114,7 @@ export default function AppointmentTypeForm({
       isPublic: form.isPublic,
       color: form.color,
       bookingDocument: form.bookingDocument || null,
+      description: form.description.trim() || null,
     };
 
     try {
@@ -301,6 +304,26 @@ export default function AppointmentTypeForm({
           Unchecked = private: hidden from /book, the homepage, and the FAQ, but still usable
           in invoices and bookable by anyone you send its private link.
         </p>
+      </div>
+
+      <div>
+        <label
+          htmlFor="description"
+          className="block text-xs uppercase tracking-[0.15em] text-muted"
+        >
+          What&apos;s included (shown on /book)
+        </label>
+        <textarea
+          id="description"
+          name="description"
+          value={form.description}
+          onChange={handleChange}
+          rows={3}
+          maxLength={400}
+          placeholder="e.g. 1 outfit, 10 edited images, private online gallery"
+          className="mt-2 w-full border border-border bg-transparent p-2 text-sm text-foreground outline-none focus:border-accent"
+        />
+        <p className="mt-1 text-xs text-muted">Optional. One short line works best on phones.</p>
       </div>
 
       <div>

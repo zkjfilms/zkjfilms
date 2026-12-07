@@ -1,4 +1,5 @@
 import { getSupabaseClient } from "@/lib/supabase";
+import { sendBookingCanceledEmail, notifyOwner } from "@/lib/email";
 import { getStripeClient } from "@/lib/stripe";
 import { voidUnsignedDocuments } from "@/lib/documents/delivery";
 import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
@@ -12,7 +13,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
 
   const { data: booking, error } = await supabase
     .from("bookings")
-    .select("*")
+    .select("*, appointment_types(name)")
     .eq("booking_token", token)
     .eq("status", "confirmed")
     .maybeSingle();
@@ -28,15 +29,20 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
     return Response.json({ error: "This booking is too close to cancel online — please contact us directly." }, { status: 403 });
   }
 
-  const { error: updateError } = await supabase
+  const { data: flipped, error: updateError } = await supabase
     .from("bookings")
     .update({ status: "canceled", canceled_at: new Date().toISOString() })
     .eq("id", booking.id)
-    .eq("status", "confirmed");
+    .eq("status", "confirmed")
+    .select("id")
+    .maybeSingle();
   if (updateError) {
     console.error("Cancellation update failed:", updateError);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
   }
+  // A second request (two tabs, a retry) lost the race: the first one is
+  // already refunding and emailing, so do nothing more.
+  if (!flipped) return Response.json({ ok: true });
 
   if (booking.google_event_id) {
     try {
@@ -65,11 +71,15 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   // (matches how many real-world coupon systems treat a redeemed code as
   // consumed regardless of what happens to the purchase afterward), not an
   // oversight — confirmed with the business owner.
+  let refundedCents: number | null = null;
+  let refundFailed = false;
   if (booking.payment_intent_id) {
     try {
       const stripe = getStripeClient();
-      await stripe.refunds.create({ payment_intent: booking.payment_intent_id });
+      const refund = await stripe.refunds.create({ payment_intent: booking.payment_intent_id });
+      refundedCents = refund.amount ?? null;
     } catch (err) {
+      refundFailed = true;
       // Cancellation always succeeds even if the refund call fails —
       // same non-negotiable rule as the previous booking system. Flagged
       // for manual follow-up via the admin day view, which shows every
@@ -77,6 +87,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
       console.error(`Refund failed for booking ${booking.id}, needs manual follow-up:`, err);
     }
   }
+
+  // The client gets a written confirmation of their own cancellation, and
+  // the studio hears about it. Neither may fail the request.
+  try {
+    const result = await sendBookingCanceledEmail({ booking, refundedCents });
+    if (!result.ok) console.error("Client cancel confirmation failed:", result.error);
+  } catch (err) {
+    console.error("Client cancel confirmation failed:", err);
+  }
+  await notifyOwner({ kind: "canceled", booking, refundedCents, refundFailed });
 
   await broadcastBookingChange({ date: utcIsoToBusinessDate(booking.start_time) });
 

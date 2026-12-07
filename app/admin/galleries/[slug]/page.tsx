@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
+import Link from "next/link";
 import { listGallery, type GalleryMedia, type GalleryZip } from "@/lib/r2";
-import GalleryPhotoGrid from "@/app/gallery/[slug]/GalleryPhotoGrid";
 import NotifyClientPanel from "./NotifyClientPanel";
+import GallerySettings from "./GallerySettings";
+import GalleryUploader from "./GalleryUploader";
+import GalleryPhotos, { type AdminPhoto } from "./GalleryPhotos";
+import { fetchBookingOptions, type BookingOption } from "@/lib/galleryAdmin";
+import { utcIsoToBusinessDate } from "@/lib/scheduling";
 import { getConfirmedBookingClients } from "@/lib/clientDirectory";
 import { requireAdmin } from "@/lib/adminAccess";
 
@@ -28,7 +33,7 @@ export default async function AdminGalleryDetailPage({
   // gallery for their own reference.
   const { data: gallery, error } = await supabase
     .from("galleries")
-    .select("id, title, client_name, client_email, credentials_sent_at")
+    .select("id, title, client_name, client_email, credentials_sent_at, booking_id, expires_at, archived_at")
     .eq("slug", slug)
     .maybeSingle();
 
@@ -68,38 +73,77 @@ export default async function AdminGalleryDetailPage({
   // Notifying needs an email — leave out clients booked without one.
   const directory = (await getConfirmedBookingClients(supabase)).filter((c) => c.email);
 
+  let bookings: BookingOption[] = [];
+  try {
+    bookings = await fetchBookingOptions(supabase, gallery.booking_id);
+  } catch (err) {
+    console.error("Failed to load bookings for gallery link:", err);
+  }
+
+  const photos: AdminPhoto[] = images.map((m) => ({
+    key: m.key,
+    filename: m.filename,
+    thumbUrl: m.thumbUrl,
+    isVideo: m.isVideo,
+    size: m.size,
+    favorited: favoritedKeys.has(m.key),
+  }));
+
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-16 sm:px-10">
-      <div className="mb-10 text-center">
-        <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted">
-          {gallery.client_name}
-        </p>
-        <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">
-          {gallery.title}
-        </h1>
+      <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Link
+            href="/admin/galleries"
+            className="text-xs uppercase tracking-[0.2em] text-muted underline-offset-4 hover:underline"
+          >
+            &larr; All galleries
+          </Link>
+          <h1 className="mt-3 font-serif text-3xl italic text-foreground sm:text-4xl">
+            {gallery.title}
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            {gallery.client_name} · /gallery/{slug}
+          </p>
+        </div>
+        <Link
+          href={`/gallery/${slug}`}
+          target="_blank"
+          className="text-xs uppercase tracking-[0.2em] text-accent underline-offset-4 hover:underline"
+        >
+          Open client view &#8599;
+        </Link>
       </div>
 
-      {imagesError ? (
-        <p className="text-center text-muted">
-          Photos couldn&rsquo;t be loaded from R2 right now.
-        </p>
-      ) : images.length === 0 ? (
-        <p className="text-center text-muted">No photos uploaded yet.</p>
-      ) : (
-        <GalleryPhotoGrid
-          title={gallery.title}
-          images={images}
-          fullZip={fullZip}
-          favoritedKeys={favoritedKeys}
-        />
-      )}
+      <div className="space-y-10">
+        <GalleryUploader slug={slug} />
 
-      <NotifyClientPanel
-        slug={slug}
-        initialClientEmail={gallery.client_email}
-        initialSentAt={gallery.credentials_sent_at}
-        directory={directory}
-      />
+        {imagesError ? (
+          <p className="text-muted">Photos couldn&rsquo;t be loaded from storage right now.</p>
+        ) : (
+          <GalleryPhotos slug={slug} photos={photos} hasZip={fullZip !== null} />
+        )}
+
+        <GallerySettings
+          slug={slug}
+          bookings={bookings}
+          initial={{
+            title: gallery.title,
+            clientName: gallery.client_name,
+            clientEmail: gallery.client_email ?? "",
+            bookingId: gallery.booking_id ?? "",
+            expiresOn: gallery.expires_at ? utcIsoToBusinessDate(gallery.expires_at) : "",
+            archived: gallery.archived_at !== null,
+          }}
+        />
+
+        <NotifyClientPanel
+          slug={slug}
+          initialClientEmail={gallery.client_email}
+          initialSentAt={gallery.credentials_sent_at}
+          directory={directory}
+        />
+      </div>
     </div>
   );
 }

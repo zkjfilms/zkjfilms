@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
-import { SESSION_TYPES } from "@/lib/leads";
+import { isValidSessionTypeLabel } from "@/lib/sessionTypeOptions";
 import { EMAIL_REGEX } from "@/lib/scheduling";
 
 // Manual lead entry (referrals, phone calls) — leads.status defaults to
@@ -39,9 +39,7 @@ function parsePayload(body: unknown): Payload | null {
   if (
     !trimmed.name ||
     !EMAIL_REGEX.test(trimmed.email) ||
-    !SESSION_TYPES.includes(
-      trimmed.sessionType as (typeof SESSION_TYPES)[number],
-    ) ||
+    !isValidSessionTypeLabel(trimmed.sessionType) ||
     !trimmed.message
   ) {
     return null;

@@ -18,6 +18,7 @@ export type AppointmentType = {
   is_public: boolean;
   color: string;
   booking_document: string | null;
+  description: string | null;
   active: boolean;
   sort_order: number;
   created_at: string;

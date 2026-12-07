@@ -5,7 +5,8 @@
 import type Stripe from "stripe";
 import { getSupabaseClient } from "@/lib/supabase";
 import { deliverBookingDocument } from "@/lib/documents/delivery";
-import { sendBookingPaymentConfirmedEmail } from "@/lib/email";
+import { markLeadsBooked } from "@/lib/leadsServer";
+import { sendBookingPaymentConfirmedEmail, notifyOwner } from "@/lib/email";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
@@ -65,6 +66,9 @@ export async function handleBookingCheckoutCompleted(
   } catch (err) {
     console.error("Confirmation email failed (booking still confirmed):", err);
   }
+
+  await notifyOwner({ kind: "booked", booking });
+  await markLeadsBooked(supabase, booking.client_email);
 
   await deliverBookingDocument(booking.id, { send: true });
 

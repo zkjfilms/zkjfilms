@@ -11,12 +11,21 @@ type Payload = {
   clientEmail: string;
   sessionType: string;
   sessionDate: string;
+  bookingId: string | null;
 };
 
 function parsePayload(body: unknown): Payload | null {
   if (typeof body !== "object" || body === null) return null;
-  const { templateType, clientName, clientEmail, sessionType, sessionDate } =
+  const { templateType, clientName, clientEmail, sessionType, sessionDate, bookingId } =
     body as Record<string, unknown>;
+  if (
+    bookingId !== undefined &&
+    bookingId !== null &&
+    bookingId !== "" &&
+    (typeof bookingId !== "string" || !/^[0-9a-f-]{36}$/i.test(bookingId))
+  ) {
+    return null;
+  }
 
   if (
     typeof templateType !== "string" ||
@@ -34,6 +43,7 @@ function parsePayload(body: unknown): Payload | null {
     clientEmail: clientEmail.trim(),
     sessionType: sessionType.trim(),
     sessionDate: sessionDate.trim(),
+    bookingId: typeof bookingId === "string" && bookingId ? bookingId : null,
   };
 
   if (
@@ -120,6 +130,26 @@ export async function POST(request: Request) {
     sessionDate: payload.sessionDate,
   });
 
+  // One active primary document per booking (the release slot). If that's
+  // taken (e.g. the booking's model release), the contract is still made,
+  // just not attached to the booking.
+  let linkBookingId = payload.bookingId;
+  let linkNote: string | null = null;
+  if (linkBookingId) {
+    const { data: taken, error: takenError } = await supabase
+      .from("contracts")
+      .select("id")
+      .eq("booking_id", linkBookingId)
+      .eq("signer_role", "primary")
+      .is("voided_at", null)
+      .limit(1);
+    if (takenError) console.error("Contract booking-slot check failed:", takenError);
+    if ((taken ?? []).length > 0) {
+      linkBookingId = null;
+      linkNote = "That booking already has an active document, so this contract isn't attached to it — it's listed under Contracts.";
+    }
+  }
+
   const { data: contract, error: insertError } = await supabase
     .from("contracts")
     .insert({
@@ -127,11 +157,21 @@ export async function POST(request: Request) {
       client_name: capitalizeName(payload.clientName),
       client_email: payload.clientEmail,
       contract_text: contractText,
+      ...(linkBookingId ? { booking_id: linkBookingId } : {}),
       ...(schema ? { form_schema: schema } : {}),
     })
     .select()
     .single();
 
+  if (insertError?.code === "23505" && linkBookingId) {
+    return Response.json(
+      { error: "That booking already has an active document. Void it on the booking page first, or leave Booking unlinked." },
+      { status: 409 },
+    );
+  }
+  if (insertError?.code === "23503") {
+    return Response.json({ error: "That booking no longer exists." }, { status: 400 });
+  }
   if (insertError) {
     console.error("Failed to create contract:", insertError);
     return Response.json(
@@ -140,5 +180,5 @@ export async function POST(request: Request) {
     );
   }
 
-  return Response.json({ ok: true, contract });
+  return Response.json({ ok: true, contract, note: linkNote });
 }

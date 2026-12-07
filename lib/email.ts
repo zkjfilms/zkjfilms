@@ -673,3 +673,91 @@ export async function sendDocumentSignedEmails(params: {
   });
   return { client, owner };
 }
+
+// --- Owner notices: client-initiated booking changes ---
+
+export type OwnerBookingNotice = {
+  kind: "booked" | "rescheduled" | "canceled";
+  booking: BookingForEmail & {
+    id: string;
+    client_phone?: string | null;
+    notes?: string | null;
+    amount_paid_cents?: number | null;
+  };
+  previousStart?: string; // reschedules: the old start time
+  previousEnd?: string;
+  refundedCents?: number | null; // cancels
+  refundFailed?: boolean; // cancels: Stripe refund threw, needs manual refund
+};
+
+// Plain email to the studio inbox whenever a client books, reschedules or
+// cancels on their own (admin-made changes don't send one — you did them).
+// Reply-to is the client so answering goes straight to them.
+export async function sendOwnerBookingNotice(
+  notice: OwnerBookingNotice,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return { ok: false, error: "RESEND_API_KEY is not set." };
+  const { booking, kind } = notice;
+  const typeName = appointmentTypeName(booking);
+  const when = formatTimeRange(booking.start_time, booking.end_time);
+  const verb = kind === "booked" ? "New booking" : kind === "rescheduled" ? "Rescheduled" : "Canceled";
+  const lines: [string, string][] = [
+    ["Client", booking.client_name],
+    ["Session", typeName],
+    [kind === "rescheduled" ? "New time" : "When", when],
+  ];
+  if (kind === "rescheduled" && notice.previousStart && notice.previousEnd) {
+    lines.push(["Was", formatTimeRange(notice.previousStart, notice.previousEnd)]);
+  }
+  if (booking.client_email) lines.push(["Email", booking.client_email]);
+  if (booking.client_phone) lines.push(["Phone", booking.client_phone]);
+  if (kind === "booked" && booking.amount_paid_cents) {
+    lines.push(["Paid", formatCents(booking.amount_paid_cents)]);
+  }
+  if (kind === "canceled") {
+    lines.push([
+      "Refund",
+      notice.refundFailed
+        ? "REFUND FAILED — issue it manually in Stripe"
+        : notice.refundedCents
+          ? formatCents(notice.refundedCents)
+          : "None (nothing was paid online)",
+    ]);
+  }
+  if (booking.notes) lines.push(["Notes", booking.notes]);
+  const adminUrl = `${SITE_URL}/admin/bookings/${booking.id}`;
+  const subject = `${verb}: ${booking.client_name} · ${typeName} · ${formatBusinessDate(booking.start_time)}`;
+
+  try {
+    const resend = new Resend(apiKey);
+    const { error } = await resend.emails.send({
+      from: FROM_ADDRESS,
+      to: [BUSINESS.email],
+      ...(booking.client_email ? { replyTo: booking.client_email } : {}),
+      subject,
+      text: [...lines.map(([k, v]) => `${k}: ${v}`), "", `Open in admin: ${adminUrl}`].join("\n"),
+      html: `
+        <h2>${escapeHtml(verb)}</h2>
+        ${lines
+          .map(([k, v]) => `<p><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v).replace(/\n/g, "<br />")}</p>`)
+          .join("")}
+        <p><a href="${escapeHtml(adminUrl)}">Open in admin</a></p>
+      `,
+    });
+    if (error) return { ok: false, error: error.message ?? "Resend error." };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Unknown error." };
+  }
+}
+
+// Never let an owner notice affect the client's request.
+export async function notifyOwner(notice: OwnerBookingNotice): Promise<void> {
+  try {
+    const result = await sendOwnerBookingNotice(notice);
+    if (!result.ok) console.error("Owner booking notice failed:", result.error);
+  } catch (err) {
+    console.error("Owner booking notice failed:", err);
+  }
+}

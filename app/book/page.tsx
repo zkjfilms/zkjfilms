@@ -6,6 +6,8 @@ import { breadcrumbJsonLd } from "@/lib/jsonLd";
 import BookingFlow from "./BookingFlow";
 import FaqAccordion from "@/components/FaqAccordion";
 import { getFaqItems, type FaqItem } from "@/lib/faq";
+import { fetchActiveAppointmentTypes } from "@/lib/availabilityQuery";
+import type { AppointmentType } from "./AppointmentTypePicker";
 
 // Pricing/duration in the "session-cost" teaser answer is pulled live from
 // the same appointment_types data that powers the booking flow below (see
@@ -26,22 +28,41 @@ export function generateMetadata(): Metadata {
 
 export default async function BookPage() {
   const faqItems = await getFaqItems();
+  // Rendered with the page (refreshed every 5 minutes) so session types show
+  // instantly instead of after a client-side fetch. null = load failed;
+  // the picker then fetches itself.
+  let initialTypes: AppointmentType[] | null = null;
+  try {
+    initialTypes = (await fetchActiveAppointmentTypes()).map((t) => ({
+      id: t.id,
+      name: t.name,
+      duration_minutes: t.duration_minutes,
+      buffer_before_minutes: t.buffer_before_minutes,
+      buffer_after_minutes: t.buffer_after_minutes,
+      price_cents: t.price_cents,
+      requires_payment: t.requires_payment,
+      color: t.color,
+      description: t.description ?? null,
+    }));
+  } catch (err) {
+    console.error("Server-side appointment types failed:", err);
+  }
   const teaserItems = TEASER_FAQ_IDS.map((id) =>
     faqItems.find((item) => item.id === id),
   ).filter((item): item is FaqItem => item !== undefined);
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-6 py-20 sm:px-10">
+    <div className="mx-auto w-full max-w-2xl px-6 py-10 sm:px-10 sm:py-20">
       <JsonLd data={breadcrumbJsonLd("book")} />
-      <header className="mb-12 text-center">
+      <header className="mb-8 text-center sm:mb-12">
         <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted">Schedule Online</p>
-        <h1 className="font-serif text-4xl italic leading-tight text-foreground sm:text-5xl">
+        <h1 className="font-serif text-3xl italic leading-tight text-foreground sm:text-5xl">
           Book a <span className="text-accent">session</span>.
         </h1>
-        <p className="mt-5 text-muted">Pick a session type and an open time below. You&apos;ll get a confirmation by email right after.</p>
+        <p className="mt-3 text-sm text-muted sm:mt-5 sm:text-base">Pick a session type and an open time below. You&apos;ll get a confirmation by email right after.</p>
       </header>
 
-      <BookingFlow />
+      <BookingFlow initialTypes={initialTypes} />
 
       <section className="mt-16">
         <h2 className="mb-4 text-center font-serif text-xl italic text-foreground">

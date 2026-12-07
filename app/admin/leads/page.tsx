@@ -1,9 +1,11 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import { formatBusinessDate, formatDate } from "@/lib/format";
 import type { LeadStatus } from "@/lib/leads";
 import LeadActions from "./LeadActions";
 import AddLeadForm from "./AddLeadForm";
+import { getSessionTypeOptions } from "@/lib/sessionTypeOptions";
 import LeadRelease, { type LeadReleaseStatus } from "./LeadRelease";
 import { requireAdmin } from "@/lib/adminAccess";
 import { SITE_URL } from "@/lib/seo";
@@ -101,7 +103,7 @@ export default async function AdminLeadsPage() {
         </h1>
       </div>
 
-      <AddLeadForm />
+      <AddLeadForm sessionTypes={await getSessionTypeOptions()} />
 
       {!leads || leads.length === 0 ? (
         <p className="text-muted">
@@ -124,7 +126,17 @@ export default async function AdminLeadsPage() {
             <tbody>
               {leads.map((lead: LeadRow) => (
                 <tr key={lead.id} className="border-b border-border/60 align-top">
-                  <td className="py-3 pr-4 text-foreground">{lead.name}</td>
+                  <td className="py-3 pr-4 text-foreground">
+                    {lead.name}
+                    {(lead.status === "new" || lead.status === "contacted") && (
+                      <Link
+                        href={`/admin/bookings/new?lead=${lead.id}`}
+                        className="mt-1 block text-xs uppercase tracking-[0.15em] text-accent underline underline-offset-4"
+                      >
+                        Book
+                      </Link>
+                    )}
+                  </td>
                   <td className="py-3 pr-4 text-muted">
                     <a
                       href={`mailto:${lead.email}`}

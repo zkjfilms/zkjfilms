@@ -37,6 +37,10 @@ export default function BookingCalendar({
   const [openDates, setOpenDates] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<Status>("loading");
   const [liveKey, setLiveKey] = useState(0);
+  // On first load, skip ahead (up to 6 months) past months with no openings
+  // so a visitor never lands on an empty calendar; stops once they navigate.
+  const [autoAdvance, setAutoAdvance] = useState(0);
+  const [soonest, setSoonest] = useState<string | null>(null);
 
   const monthKey = `${viewYear}-${pad(viewMonth)}`;
   const isCurrentMonth =
@@ -57,6 +61,35 @@ export default function BookingCalendar({
           setStatus("error");
           return;
         }
+        // Nothing open for 6 months: settle back on the current month.
+        if (data.openDates.length === 0 && autoAdvance >= 6) {
+          setAutoAdvance(-1);
+          setViewYear(today.getFullYear());
+          setViewMonth(today.getMonth() + 1);
+          return;
+        }
+        if (data.openDates.length === 0 && autoAdvance >= 0) {
+          setAutoAdvance((n) => n + 1);
+          if (viewMonth === 12) {
+            setViewYear((y) => y + 1);
+            setViewMonth(1);
+          } else {
+            setViewMonth((m) => m + 1);
+          }
+          return;
+        }
+        if (autoAdvance >= 0) {
+          setAutoAdvance(-1);
+          const first = [...data.openDates].sort()[0];
+          if (first) setSoonest(first);
+        }
+        // A live update can take the "Next opening" date; move the shortcut
+        // to the next open day that month, or drop it.
+        setSoonest((prev) =>
+          prev && prev.startsWith(monthKey) && !data.openDates!.includes(prev)
+            ? ([...data.openDates!].sort().find((d) => d > prev) ?? null)
+            : prev,
+        );
         setOpenDates(new Set(data.openDates));
         setStatus("ready");
       } catch {
@@ -68,6 +101,8 @@ export default function BookingCalendar({
     return () => {
       cancelled = true;
     };
+    // autoAdvance/viewMonth are read only to decide the first-load skip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appointmentTypeId, monthKey, liveKey]);
 
   // Any availability or booking change could affect which dates in this
@@ -82,6 +117,7 @@ export default function BookingCalendar({
 
   function goToPrevMonth() {
     if (isCurrentMonth) return;
+    setAutoAdvance(-1);
     if (viewMonth === 1) {
       setViewYear((y) => y - 1);
       setViewMonth(12);
@@ -91,6 +127,7 @@ export default function BookingCalendar({
   }
 
   function goToNextMonth() {
+    setAutoAdvance(-1);
     if (viewMonth === 12) {
       setViewYear((y) => y + 1);
       setViewMonth(1);
@@ -111,8 +148,28 @@ export default function BookingCalendar({
     ...Array.from({ length: totalDays }, (_, i) => i + 1),
   ];
 
+  // Parsed as local noon on purpose (no timeZone): the string is already a
+  // studio-calendar date, and noon keeps it the same day in any zone.
+  const soonestLabel = soonest
+    ? new Date(`${soonest}T12:00:00`).toLocaleDateString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      })
+    : null;
+
   return (
     <div>
+      {soonest && soonestLabel && (
+        <button
+          type="button"
+          onClick={() => onSelectDate(soonest)}
+          className="mb-4 w-full border border-accent px-4 py-3 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-background"
+        >
+          <span className="text-xs uppercase tracking-[0.15em] text-muted">Next opening</span>
+          <span className="ml-2">{soonestLabel} →</span>
+        </button>
+      )}
       <div className="mb-4 flex items-center justify-between">
         <button
           type="button"
@@ -159,7 +216,8 @@ export default function BookingCalendar({
                 key={dateKey}
                 type="button"
                 onClick={() => onSelectDate(dateKey)}
-                className="aspect-square border border-border text-sm text-foreground transition-colors hover:border-accent hover:bg-accent hover:text-background"
+                aria-label={`${monthLabel.split(" ")[0]} ${day}, open`}
+                className="aspect-square border border-accent/70 bg-accent/10 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-background"
               >
                 {day}
               </button>
@@ -168,7 +226,7 @@ export default function BookingCalendar({
                 key={dateKey}
                 type="button"
                 disabled
-                className="aspect-square border border-transparent text-sm text-muted opacity-30 disabled:cursor-not-allowed"
+                className="aspect-square border border-transparent text-sm text-muted opacity-40 disabled:cursor-not-allowed"
               >
                 {day}
               </button>

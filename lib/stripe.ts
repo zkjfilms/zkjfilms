@@ -14,6 +14,7 @@ const HOLD_SECONDS = 30 * 60;
 
 export async function createFullPaymentCheckoutSession(params: {
   bookingId: string;
+  bookingToken: string;
   amountCents: number;
   appointmentTypeName: string;
   clientEmail: string;
@@ -34,7 +35,9 @@ export async function createFullPaymentCheckoutSession(params: {
       },
     ],
     metadata: { purpose: "booking_payment", bookingId: params.bookingId },
-    success_url: `${SITE_URL}/book/confirmed`,
+    // Lands on the client's own booking page, which shows "Finalizing…"
+    // until the payment webhook confirms the booking.
+    success_url: `${SITE_URL}/manage/${params.bookingToken}?booked=1`,
     cancel_url: `${SITE_URL}/book`,
     expires_at: Math.floor(Date.now() / 1000) + HOLD_SECONDS,
   });

@@ -1,7 +1,11 @@
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 
+// Timestamps (created_at, expires_at, …) shown as the studio's calendar
+// date — servers run in UTC, so without the zone an evening timestamp
+// would show as the next day.
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", {
+    timeZone: BUSINESS_TIME_ZONE,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -22,6 +26,18 @@ export function formatBusinessDate(iso: string): string {
     year: "numeric",
     month: "short",
     day: "numeric",
+  });
+}
+
+// "Fri, Dec 11, 3:00 PM" in the studio's time zone.
+export function formatBusinessDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", {
+    timeZone: BUSINESS_TIME_ZONE,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
 }
 
