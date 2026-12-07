@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/adminAccess";
+import { capitalizeName } from "@/lib/names";
 import { isUuid } from "@/lib/adminBooking";
 import { EMAIL_REGEX } from "@/lib/scheduling";
 import {
@@ -44,7 +45,7 @@ export async function POST(
   }
 
   if (action === "partner") {
-    const signerName = typeof name === "string" ? name.trim() : "";
+    const signerName = typeof name === "string" ? capitalizeName(name) : "";
     if (!signerName) return Response.json({ error: "Name is required." }, { status: 400 });
     const signerEmail = typeof email === "string" && email.trim() ? email.trim() : null;
     if (signerEmail && !EMAIL_REGEX.test(signerEmail)) {

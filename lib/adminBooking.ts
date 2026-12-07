@@ -1,4 +1,5 @@
 import { EMAIL_REGEX } from "./scheduling";
+import { capitalizeName } from "./names";
 
 export type PaymentMethod = "cash" | "venmo" | "check" | "other";
 export type PaymentInput =
@@ -120,7 +121,7 @@ export function parseAdminBookingPayload(
   if (!isRec(body)) return { error: "Invalid request." };
   const appointmentTypeId = str(body.appointmentTypeId);
   if (!appointmentTypeId) return { error: "Appointment type is required." };
-  const clientName = str(body.clientName);
+  const clientName = capitalizeName(str(body.clientName) ?? "");
   if (!clientName) return { error: "Client name is required." };
   const clientEmail = optStr(body.clientEmail);
   if (clientEmail !== null && !EMAIL_REGEX.test(clientEmail))
@@ -159,7 +160,7 @@ export function parseAdminBookingUpdate(
     force: body.force === true,
   };
   if ("clientName" in body) {
-    const n = str(body.clientName);
+    const n = capitalizeName(str(body.clientName) ?? "");
     if (!n) return { error: "Client name is required." };
     out.clientName = n;
   }

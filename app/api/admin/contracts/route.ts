@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/adminAccess";
+import { capitalizeName } from "@/lib/names";
 import { getSupabaseClient } from "@/lib/supabase";
 import { fillTemplate, formatTemplateType } from "@/lib/contracts";
 import { EMAIL_REGEX } from "@/lib/scheduling";
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
     .from("contracts")
     .insert({
       template_type: payload.templateType,
-      client_name: payload.clientName,
+      client_name: capitalizeName(payload.clientName),
       client_email: payload.clientEmail,
       contract_text: contractText,
       ...(schema ? { form_schema: schema } : {}),

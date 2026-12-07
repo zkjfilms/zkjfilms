@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { capitalizeName } from "@/lib/names";
 import { useRouter } from "next/navigation";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { BUTTON, FIELD, LABEL, LINK_BUTTON } from "./shared";
@@ -347,6 +348,8 @@ export default function DocumentPanel({
                 id="partner-name"
                 value={partnerName}
                 onChange={(e) => setPartnerName(e.target.value)}
+                onBlur={() => setPartnerName((n) => capitalizeName(n))}
+                autoCapitalize="words"
                 className={FIELD}
               />
             </div>

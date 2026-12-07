@@ -12,6 +12,7 @@ import {
 import { addMinutesToTime, formatClockTime } from "@/lib/scheduling";
 import { formatBusinessDate, formatDateOnly } from "@/lib/format";
 import type { DirectoryClient } from "@/lib/clientDirectory";
+import { capitalizeName } from "@/lib/names";
 import ClashWarnings, { type DateWarnings } from "./ClashWarnings";
 import PaymentFields, { type PaymentState } from "./PaymentFields";
 
@@ -340,8 +341,12 @@ export default function AdminBookingForm({
             setShowSuggestions(true);
           }}
           onFocus={() => setShowSuggestions(true)}
-          onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+          onBlur={() => {
+            setName((n) => capitalizeName(n));
+            setTimeout(() => setShowSuggestions(false), 150);
+          }}
           autoComplete="off"
+          autoCapitalize="words"
           required
           className={FIELD}
         />

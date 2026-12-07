@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { capitalizeName } from "@/lib/names";
 import { useRouter } from "next/navigation";
 import type { AdminBookingUpdate } from "@/lib/adminBooking";
 import {
@@ -129,6 +130,8 @@ export default function EditBookingForm({
           id="edit-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onBlur={() => setName((n) => capitalizeName(n))}
+          autoCapitalize="words"
           required
           className={FIELD}
         />

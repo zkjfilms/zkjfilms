@@ -2,6 +2,8 @@
 // /api/admin/contracts, so the placeholder token set stays consistent
 // between where templates are written and where they're filled in.
 
+import { capitalizeName } from "./names";
+
 export type TemplateValues = {
   clientName: string;
   clientEmail: string;
@@ -17,7 +19,7 @@ export function fillTemplate(content: string, values: TemplateValues): string {
   });
 
   return content
-    .replaceAll("{{client_name}}", values.clientName)
+    .replaceAll("{{client_name}}", capitalizeName(values.clientName))
     .replaceAll("{{client_email}}", values.clientEmail)
     .replaceAll("{{session_type}}", values.sessionType)
     .replaceAll("{{session_date}}", values.sessionDate)

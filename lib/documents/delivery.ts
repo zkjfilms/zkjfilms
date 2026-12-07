@@ -1,6 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/seo";
 import { fillTemplate } from "@/lib/contracts";
+import { capitalizeName } from "@/lib/names";
 import { formatTimeRange } from "@/lib/format";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
 import { sendDocumentSigningEmail, sendDocumentSignedEmails } from "@/lib/email";
@@ -115,7 +116,7 @@ async function insertDocument(
     .from("contracts")
     .insert({
       template_type: documentType,
-      client_name: signerName,
+      client_name: capitalizeName(signerName),
       client_email: signerEmail,
       contract_text: contractText,
       form_schema: schema,
