@@ -12,7 +12,7 @@ const FROM_ADDRESS = `${BUSINESS.name} <${BUSINESS.email}>`;
 // .ics invite (lib/ics.ts). Admin-only notifications further down stay
 // plain text-ish on purpose.
 
-type Attachment = { filename: string; content: string; contentType: string };
+type Attachment = { filename: string; content: string | Uint8Array; contentType: string };
 
 export const NO_EMAIL_ON_FILE = "No email on file.";
 
@@ -40,7 +40,7 @@ async function sendClientEmail(params: {
       text,
       attachments: params.attachments?.map((a) => ({
         filename: a.filename,
-        content: Buffer.from(a.content, "utf-8"),
+        content: typeof a.content === "string" ? Buffer.from(a.content, "utf-8") : Buffer.from(a.content),
         contentType: a.contentType,
       })),
     });
@@ -248,6 +248,8 @@ export async function sendSessionReminderEmail(params: {
   clientEmail: string;
   sessionType: string;
   bodyText: string;
+  // Set when the booking still has an unsigned document (model release).
+  documentUrl?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   return sendClientEmail({
     to: params.clientEmail,
@@ -258,6 +260,12 @@ export async function sendSessionReminderEmail(params: {
       heading: "Your session is coming up",
       bodyText: params.bodyText,
       signOff: false,
+      ...(params.documentUrl
+        ? {
+            outro: ["Your model release isn't signed yet — please sign it before your session."],
+            button: { label: "Review & sign", url: params.documentUrl },
+          }
+        : {}),
     },
   });
 }
@@ -561,4 +569,97 @@ export async function sendBookingCanceledEmail(params: {
       outro: [`Want to find a new time? You can book again at ${SITE_URL}/book, or simply reply to this email.`],
     },
   });
+}
+
+// --- Fillable documents (model release e-sign; lib/documents/delivery.ts) ---
+
+// Sent when a booking with a document type is confirmed, and from the admin
+// resend action. Partners get a variant naming the primary client.
+export async function sendDocumentSigningEmail(params: {
+  to: string | null;
+  signerName: string;
+  title: string;
+  url: string;
+  sessionWhen: string;
+  role: "primary" | "partner";
+  primaryName?: string | null;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const partner = params.role === "partner";
+  const subject = partner
+    ? `Please sign your model release for ${params.primaryName || "your partner"}'s session`
+    : "Please sign your model release before your session";
+  return sendClientEmail({
+    to: params.to,
+    subject,
+    content: {
+      preheader: `Your ${params.title.toLowerCase()} is ready to review and sign.`,
+      eyebrow: params.title,
+      heading: "Your release is ready to sign",
+      greeting: `Hi ${firstName(params.signerName)},`,
+      intro: [
+        partner
+          ? `You're joining a session on ${params.sessionWhen}. Before the session, please take a moment to review and sign your ${params.title.toLowerCase()} — it only takes a minute.`
+          : `Before your session on ${params.sessionWhen}, please take a moment to review and sign your ${params.title.toLowerCase()} — it only takes a minute.`,
+      ],
+      button: { label: "Review & sign", url: params.url },
+      outro: ["If you have any questions, simply reply to this email."],
+    },
+  });
+}
+
+function slugName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "signer";
+}
+
+// Sent after a document is signed: the client gets their copy, the owner
+// gets a notification with the answers summarized. Both carry the PDF.
+export async function sendDocumentSignedEmails(params: {
+  clientEmail: string | null;
+  signerName: string;
+  title: string;
+  role: "primary" | "partner";
+  primaryName?: string | null;
+  sessionDate: string; // YYYY-MM-DD, business-local
+  summary: { groupLabel: string; selected: string[] }[];
+  pdf: Uint8Array;
+}): Promise<{ client: { ok: true } | { ok: false; error: string }; owner: { ok: true } | { ok: false; error: string } }> {
+  const attachments: Attachment[] = [
+    {
+      filename: `model-release-${slugName(params.signerName)}-${params.sessionDate}.pdf`,
+      content: params.pdf,
+      contentType: "application/pdf",
+    },
+  ];
+  const client = await sendClientEmail({
+    to: params.clientEmail,
+    subject: "Your signed model release",
+    content: {
+      preheader: "A copy of your signed model release is attached.",
+      eyebrow: params.title,
+      heading: "Thank you — you're signed",
+      greeting: `Hi ${firstName(params.signerName)},`,
+      intro: ["Thanks for signing. A PDF copy of your signed model release is attached for your records."],
+      outro: ["If you have any questions, simply reply to this email."],
+    },
+    attachments,
+  });
+  const partner = params.role === "partner";
+  const owner = await sendClientEmail({
+    to: BUSINESS.email,
+    subject: partner
+      ? `Partner release signed — ${params.signerName} (for ${params.primaryName || "client"}'s session)`
+      : `Model release signed — ${params.signerName}, ${params.sessionDate}`,
+    content: {
+      preheader: `${params.signerName} signed their model release.`,
+      eyebrow: params.title,
+      heading: partner ? "Partner release signed" : "Model release signed",
+      intro: [
+        `${params.signerName} signed${partner ? ` as a partner for ${params.primaryName || "the client"}'s session` : ""} (session ${params.sessionDate}).`,
+        ...params.summary.map((g) => `${g.groupLabel}: ${g.selected.length ? g.selected.join(", ") : "none"}`),
+        "The signed PDF is attached.",
+      ],
+    },
+    attachments,
+  });
+  return { client, owner };
 }

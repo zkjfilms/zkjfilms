@@ -2,11 +2,15 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { fillTemplate } from "@/lib/contracts";
 import { sendSessionReminderEmail } from "@/lib/email";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
+import { SITE_URL } from "@/lib/seo";
+
+type UnsignedDoc = { id: string; booking_id: string | null; series_id: string | null; signer_role: string; created_at: string };
 
 type AppointmentTypeInfo = { name: string; uses_boudoir_reminder: boolean };
 
 type DueBooking = {
   id: string;
+  series_id: string | null;
   client_name: string;
   client_email: string;
   start_time: string;
@@ -50,7 +54,7 @@ export async function sendDueSessionReminders(): Promise<{ sent: number; failed:
 
   const { data: bookings, error } = await supabase
     .from("bookings")
-    .select("id, client_name, client_email, start_time, appointment_types(name, uses_boudoir_reminder)")
+    .select("id, series_id, client_name, client_email, start_time, appointment_types(name, uses_boudoir_reminder)")
     .eq("status", "confirmed")
     .is("reminder_sent_at", null)
     // Admin-booked clients may have no email — nothing to remind.
@@ -63,10 +67,30 @@ export async function sendDueSessionReminders(): Promise<{ sent: number; failed:
     return { sent: 0, failed: 0 };
   }
 
+  // One query for every active, unsigned document on the due bookings
+  // (linked by booking_id, or by the booking's series_id).
+  const due = (bookings ?? []) as DueBooking[];
+  let unsignedDocs: UnsignedDoc[] = [];
+  if (due.length > 0) {
+    const ids = due.map((b) => b.id);
+    const seriesIds = [...new Set(due.map((b) => b.series_id).filter((s): s is string => !!s))];
+    const filter = [`booking_id.in.(${ids.join(",")})`, ...(seriesIds.length ? [`series_id.in.(${seriesIds.join(",")})`] : [])].join(",");
+    const { data: docs, error: docsError } = await supabase
+      .from("contracts")
+      .select("id, booking_id, series_id, signer_role, created_at")
+      .eq("signed", false)
+      .is("voided_at", null)
+      .not("client_email", "is", null)
+      .or(filter)
+      .order("created_at", { ascending: true });
+    if (docsError) console.error("Failed to query unsigned documents for reminders:", docsError);
+    else unsignedDocs = (docs ?? []) as UnsignedDoc[];
+  }
+
   let sent = 0;
   let failed = 0;
 
-  for (const booking of (bookings ?? []) as DueBooking[]) {
+  for (const booking of due) {
     try {
       const apptType = appointmentType(booking);
       const sessionType = apptType?.name ?? "photography";
@@ -93,10 +117,16 @@ export async function sendDueSessionReminders(): Promise<{ sent: number; failed:
         sessionDate: formatSessionDate(booking.start_time),
       });
 
+      const mine = unsignedDocs.filter(
+        (d) => d.booking_id === booking.id || (booking.series_id !== null && d.series_id === booking.series_id),
+      );
+      const doc = mine.find((d) => d.signer_role === "primary") ?? mine[0];
+
       const result = await sendSessionReminderEmail({
         clientEmail: booking.client_email,
         sessionType,
         bodyText,
+        documentUrl: doc ? `${SITE_URL}/sign/${doc.id}` : null,
       });
 
       if (!result.ok) {

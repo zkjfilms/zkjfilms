@@ -178,6 +178,7 @@ export default function AdminBookingForm({
       payment: paymentInput,
       repeat,
       sendEmail: sendEmail && hasEmail,
+      sendDocument: hasEmail,
       force,
     };
 

@@ -2,6 +2,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { fetchOpenSlotsForDate } from "@/lib/availabilityQuery";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { createFullPaymentCheckoutSession } from "@/lib/stripe";
+import { deliverBookingDocument } from "@/lib/documents/delivery";
 import { sendFreeBookingConfirmedEmail, sendBookingPaymentConfirmedEmail } from "@/lib/email";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
@@ -214,6 +215,8 @@ export async function POST(request: Request) {
     } catch (err) {
       console.error("Confirmation email failed (booking still confirmed):", err);
     }
+
+    await deliverBookingDocument(booking.id, { send: true });
 
     try {
       const eventId = await pushBookingToGoogleCalendar({ ...booking, appointment_types: { name: type.name } });

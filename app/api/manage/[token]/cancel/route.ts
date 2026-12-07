@@ -1,5 +1,6 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { getStripeClient } from "@/lib/stripe";
+import { voidUnsignedDocuments } from "@/lib/documents/delivery";
 import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
 import { deleteGoogleCalendarEvent } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
@@ -47,6 +48,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
       console.error(`Google Calendar delete failed for booking ${booking.id} (cancellation still proceeding):`, err);
     }
   }
+
+  await voidUnsignedDocuments(booking.id);
 
   // An open invoice on a canceled booking must not stay payable. Non-fatal
   // (the cancellation has committed); failures are logged inside.

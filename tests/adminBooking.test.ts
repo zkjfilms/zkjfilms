@@ -41,7 +41,19 @@ describe("parseAdminBookingPayload", () => {
       payment: { kind: "free" },
       repeat: null,
       sendEmail: false,
+      sendDocument: true,
       force: false,
+    });
+  });
+  it("defaults sendDocument to true", () => {
+    expect(parseAdminBookingPayload(valid)).toMatchObject({ sendDocument: true });
+  });
+  it("respects sendDocument: false", () => {
+    expect(parseAdminBookingPayload({ ...valid, sendDocument: false })).toMatchObject({ sendDocument: false });
+  });
+  it("forces sendDocument false when there is no email", () => {
+    expect(parseAdminBookingPayload({ ...valid, clientEmail: "", sendDocument: true })).toMatchObject({
+      sendDocument: false,
     });
   });
   it("treats a blank email as no email and never sends to it", () => {

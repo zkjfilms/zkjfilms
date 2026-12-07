@@ -23,6 +23,8 @@ export type AdminBookingPayload = {
   payment: PaymentInput;
   repeat: RepeatInput | null;
   sendEmail: boolean;
+  // Email the signing link for the type's document (model release).
+  sendDocument: boolean;
   force: boolean;
 };
 export type AdminBookingUpdate = {
@@ -143,6 +145,7 @@ export function parseAdminBookingPayload(
     repeat,
     // Nothing to send to without an email.
     sendEmail: body.sendEmail === true && clientEmail !== null,
+    sendDocument: body.sendDocument !== false && clientEmail !== null,
     force: body.force === true,
   };
 }

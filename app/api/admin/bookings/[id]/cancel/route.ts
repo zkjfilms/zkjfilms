@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { getStripeClient } from "@/lib/stripe";
+import { voidUnsignedDocuments } from "@/lib/documents/delivery";
 import { sendBookingCanceledEmail } from "@/lib/email";
 import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
 import { deleteGoogleCalendarEvent } from "@/lib/googleCalendar";
@@ -122,6 +123,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // still bills another confirmed session. Runs after every flip above so
   // an invoice shared by sessions all canceled in this request is voided.
   for (const canceledId of canceledIds) {
+    await voidUnsignedDocuments(canceledId);
     for (const error of await voidOpenInvoicesForBooking(supabase, canceledId)) {
       invoiceErrors.push({ id: canceledId, error });
     }

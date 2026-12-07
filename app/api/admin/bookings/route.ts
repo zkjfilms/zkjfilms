@@ -16,6 +16,7 @@ import {
 import { findAdminBookingClashes, type ClashWarning } from "@/lib/adminBookingClashes";
 import { loadDayContext } from "@/lib/adminBookingQuery";
 import { invoiceAdminBookings } from "@/lib/adminBookingInvoice";
+import { deliverBookingDocument } from "@/lib/documents/delivery";
 import { sendAdminBookingsConfirmedEmail } from "@/lib/email";
 import { formatCents } from "@/lib/format";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
@@ -168,6 +169,22 @@ export async function POST(request: Request) {
     }
   }
 
+  // The first booking carries the document for the whole series.
+  let document = { created: false, emailed: false };
+  try {
+    await deliverBookingDocument(created[0].id, { send: payload.sendDocument });
+    const { data: docs } = await supabase
+      .from("contracts")
+      .select("email_sent")
+      .eq("booking_id", created[0].id)
+      .eq("signer_role", "primary")
+      .is("voided_at", null)
+      .limit(1);
+    if (docs && docs.length > 0) document = { created: true, emailed: docs[0].email_sent === true };
+  } catch (err) {
+    console.error("Admin booking document delivery failed:", err);
+  }
+
   try {
     for (const b of created) {
       try {
@@ -187,7 +204,7 @@ export async function POST(request: Request) {
   }
 
   return Response.json(
-    { ok: true, bookingIds: created.map((b) => b.id), emailSent, invoiceUrl, invoiceError },
+    { ok: true, bookingIds: created.map((b) => b.id), emailSent, invoiceUrl, invoiceError, document },
     { status: 201 },
   );
 }
