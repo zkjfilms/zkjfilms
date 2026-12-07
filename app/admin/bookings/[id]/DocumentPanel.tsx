@@ -34,13 +34,11 @@ function statusText(d: PanelDocument): string {
 type Notice = { kind: "ok" | "error"; text: string } | null;
 
 function DocumentRowView({
-  bookingId,
   doc,
   signUrl,
   canAct,
   onNotice,
 }: {
-  bookingId: string;
   doc: PanelDocument;
   signUrl: string;
   canAct: boolean;
@@ -305,7 +303,6 @@ export default function DocumentPanel({
           {ordered.map((d) => (
             <DocumentRowView
               key={d.id}
-              bookingId={bookingId}
               doc={d}
               signUrl={`${signBaseUrl}/sign/${d.id}`}
               canAct={canAct}
@@ -385,7 +382,7 @@ export default function DocumentPanel({
           {showVoided && (
             <ul className="mt-3 space-y-3">
               {voided.map((d) => (
-                <DocumentRowView key={d.id} bookingId={bookingId} doc={d} signUrl={`${signBaseUrl}/sign/${d.id}`} canAct={false} onNotice={setNotice} />
+                <DocumentRowView key={d.id} doc={d} signUrl={`${signBaseUrl}/sign/${d.id}`} canAct={false} onNotice={setNotice} />
               ))}
             </ul>
           )}
