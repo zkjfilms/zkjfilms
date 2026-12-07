@@ -138,7 +138,8 @@ export async function POST(
     // writes; only the first update can match this condition.
     .eq("id", id)
     .eq("signed", false)
-    .select()
+    .is("voided_at", null)
+    .select("signer_name, signed_at")
     .maybeSingle();
 
   if (updateError) {

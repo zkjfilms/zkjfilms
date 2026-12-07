@@ -20,6 +20,15 @@ export function toWinAnsi(s: string): string {
     .replace(/[^\x20-\x7E\xA1-\xFF]/g, "?");
 }
 
+// Blank lines separate paragraphs; single newlines inside a paragraph are
+// kept as line breaks (section headings, "Last updated" lines).
+export function splitParagraphs(text: string): string[][] {
+  return text
+    .split(/\n\s*\n/)
+    .map((para) => para.split("\n").map((l) => l.trim()).filter(Boolean))
+    .filter((lines) => lines.length > 0);
+}
+
 const MARKER_STRIP = /\{\{field:[a-z0-9_]+\}\}/g;
 
 export async function renderSignedDocumentPdf(input: {
@@ -31,6 +40,7 @@ export async function renderSignedDocumentPdf(input: {
   signedAt: string;
   signerIp: string | null;
   contractId: string;
+  signerUserAgent?: string | null;
 }): Promise<Uint8Array> {
   const { schema, form } = input;
   const pdf = await PDFDocument.create();
@@ -86,9 +96,8 @@ export async function renderSignedDocumentPdf(input: {
   };
 
   const drawParagraphs = (text: string) => {
-    for (const para of text.split(/\n\s*\n/)) {
-      const p = para.replace(/\s*\n\s*/g, " ").trim();
-      if (p) drawBlock(p, { gap: 7 });
+    for (const lines of splitParagraphs(text)) {
+      lines.forEach((ln, i) => drawBlock(ln, { gap: i === lines.length - 1 ? 7 : 0 }));
     }
   };
 
@@ -164,11 +173,14 @@ export async function renderSignedDocumentPdf(input: {
   drawBlock(`Printed name: ${form.printedName}`);
   if (form.dob) drawBlock(`Date of birth: ${form.dob}`);
   drawBlock(`Email: ${form.email}`);
-  drawBlock(`Signed: ${signedStr}`, { gap: 8 });
-  drawBlock(`Contract ${input.contractId} · IP ${input.signerIp ?? "unknown"}`, {
-    size: 8,
-    color: rgb(0.45, 0.45, 0.45),
+  drawBlock(`Signed: ${signedStr}`, { gap: 4 });
+  drawBlock("Signed electronically. The signer agreed to use electronic records and signatures.", {
+    size: 9,
+    gap: 8,
   });
+  const grey = rgb(0.45, 0.45, 0.45);
+  drawBlock(`Contract ${input.contractId} · IP ${input.signerIp ?? "unknown"}`, { size: 8, color: grey });
+  if (input.signerUserAgent) drawBlock(`User agent: ${input.signerUserAgent}`, { size: 8, color: grey });
 
   return pdf.save();
 }

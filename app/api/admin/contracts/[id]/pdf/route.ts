@@ -19,7 +19,7 @@ export async function GET(
   const { data: row, error } = await getSupabaseClient()
     .from("contracts")
     .select(
-      "id, template_type, client_name, contract_text, signed, signed_at, signer_ip, signature_png, form_schema, form_data, signer_role, appointment_date",
+      "id, template_type, client_name, contract_text, signed, signed_at, signer_ip, signer_user_agent, signature_png, form_schema, form_data, signer_role, appointment_date",
     )
     .eq("id", id)
     .maybeSingle();
@@ -42,6 +42,7 @@ export async function GET(
     signaturePng: row.signature_png ?? null,
     signedAt,
     signerIp: row.signer_ip ?? null,
+    signerUserAgent: row.signer_user_agent ?? null,
     contractId: row.id,
   });
   const filename = documentPdfFilename(row.client_name, utcIsoToBusinessDate(row.appointment_date ?? signedAt));

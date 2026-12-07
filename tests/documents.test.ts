@@ -95,6 +95,13 @@ describe("validateSubmission", () => {
   it("rejects non-png signature", () => expect(run({ signaturePng: "data:image/jpeg;base64,AAAA" }).ok).toBe(false));
   it("rejects oversized signature", () =>
     expect(run({ signaturePng: "data:image/png;base64," + "A".repeat(280_000) }).ok).toBe(false));
+  it("rejects overlong name and email", () => {
+    expect(run({ printedName: "A".repeat(201) }).ok).toBe(false);
+    expect(run({ printedName: "A".repeat(200) }).ok).toBe(true);
+    expect(run({ email: "a".repeat(250) + "@b.co" }).ok).toBe(false);
+  });
+  it("rejects a signature that isn't PNG data", () =>
+    expect(run({ signaturePng: "data:image/png;base64,AAAAAAAAAAAA" }).ok).toBe(false));
   it("rejects eConsent false", () => expect(run({ eConsent: false }).ok).toBe(false));
   it("rejects non-object body", () => {
     expect(validateSubmission("x", schema, "2026-12-07").ok).toBe(false);

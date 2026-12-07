@@ -6,7 +6,7 @@ import { SITE_URL } from "@/lib/seo";
 
 type UnsignedDoc = { id: string; booking_id: string | null; series_id: string | null; signer_role: string; created_at: string };
 
-type AppointmentTypeInfo = { name: string; uses_boudoir_reminder: boolean };
+type AppointmentTypeInfo = { name: string; uses_boudoir_reminder: boolean; booking_document: string | null };
 
 type DueBooking = {
   id: string;
@@ -54,7 +54,7 @@ export async function sendDueSessionReminders(): Promise<{ sent: number; failed:
 
   const { data: bookings, error } = await supabase
     .from("bookings")
-    .select("id, series_id, client_name, client_email, start_time, appointment_types(name, uses_boudoir_reminder)")
+    .select("id, series_id, client_name, client_email, start_time, appointment_types(name, uses_boudoir_reminder, booking_document)")
     .eq("status", "confirmed")
     .is("reminder_sent_at", null)
     // Admin-booked clients may have no email — nothing to remind.
@@ -120,7 +120,10 @@ export async function sendDueSessionReminders(): Promise<{ sent: number; failed:
       const mine = unsignedDocs.filter(
         (d) => d.booking_id === booking.id || (booking.series_id !== null && d.series_id === booking.series_id),
       );
-      const doc = mine.find((d) => d.signer_role === "primary") ?? mine[0];
+      // Hard rule: a type without a booking document never gets a signing
+      // link, and only the primary signer's own document is ever linked
+      // (never a partner's prefilled link).
+      const doc = apptType?.booking_document ? mine.find((d) => d.signer_role === "primary") : undefined;
 
       const result = await sendSessionReminderEmail({
         clientEmail: booking.client_email,

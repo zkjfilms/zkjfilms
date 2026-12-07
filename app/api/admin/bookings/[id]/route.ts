@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isRealDate, isRealTime, parseAdminBookingUpdate, timeToMinutes } from "@/lib/adminBooking";
 import { findAdminBookingClashes } from "@/lib/adminBookingClashes";
+import { voidUnsignedDocuments } from "@/lib/documents/delivery";
 import { findCoveringInvoice, loadDayContext } from "@/lib/adminBookingQuery";
 import { sendBookingRescheduledEmail } from "@/lib/email";
 import { deleteGoogleCalendarEvent, pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
@@ -27,7 +28,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const supabase = getSupabaseClient();
   const { data: booking, error: loadError } = await supabase
     .from("bookings")
-    .select("*, appointment_types(name, duration_minutes)")
+    .select("*, appointment_types(name, duration_minutes, booking_document)")
     .eq("id", id)
     .maybeSingle();
   if (loadError || !booking) {
@@ -57,15 +58,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
+  let newTypeDocument: string | null = null;
   if (body.appointmentTypeId) {
     const { data: type } = await supabase
       .from("appointment_types")
-      .select("id")
+      .select("id, booking_document")
       .eq("id", body.appointmentTypeId)
       .maybeSingle();
     if (!type) {
       return Response.json({ error: "Appointment type not found." }, { status: 404 });
     }
+    newTypeDocument = (type.booking_document as string | null) ?? null;
   }
 
   if (body.time) {
@@ -141,6 +144,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     console.error("admin booking update failed:", updateError);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
+  }
+
+  // Hard rule: a booking whose type has no (or a different) document must not
+  // keep an unsigned one of the old kind around to be sent or reminded about.
+  if (body.appointmentTypeId !== undefined && body.appointmentTypeId !== booking.appointment_type_id) {
+    const oldRel = booking.appointment_types as { booking_document?: string | null } | { booking_document?: string | null }[] | null;
+    const oldDocument = (Array.isArray(oldRel) ? oldRel[0] : oldRel)?.booking_document ?? null;
+    if (oldDocument !== newTypeDocument) {
+      try {
+        await voidUnsignedDocuments(id);
+      } catch (err) {
+        console.error(`Failed to void documents after type change on booking ${id}:`, err);
+      }
+    }
   }
 
   const timeChanged = Boolean(body.time);

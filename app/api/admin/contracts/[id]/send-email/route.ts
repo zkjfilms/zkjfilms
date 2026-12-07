@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { sendSigningLinkEmail } from "@/lib/email";
+import { sendDocumentEmail } from "@/lib/documents/delivery";
 
 export async function POST(
   _request: Request,
@@ -15,7 +16,7 @@ export async function POST(
   const supabase = getSupabaseClient();
   const { data: contract, error } = await supabase
     .from("contracts")
-    .select("id, client_name, client_email, voided_at")
+    .select("id, client_name, client_email, voided_at, signed, form_schema")
     .eq("id", id)
     .maybeSingle();
 
@@ -28,11 +29,24 @@ export async function POST(
     return Response.json({ error: "Contract not found." }, { status: 404 });
   }
 
+  if (contract.signed) {
+    return Response.json({ error: "Already signed." }, { status: 409 });
+  }
   if (contract.voided_at) {
     return Response.json({ error: "This contract was voided." }, { status: 409 });
   }
   if (!contract.client_email) {
     return Response.json({ error: "This contract has no client email." }, { status: 409 });
+  }
+
+  // Schema documents get the role/session-aware email (it records email_sent).
+  if (contract.form_schema !== null) {
+    const docResult = await sendDocumentEmail(id);
+    if (!docResult.ok) {
+      console.error("Failed to send document email:", docResult.error);
+      return Response.json({ error: "Failed to send email." }, { status: 502 });
+    }
+    return Response.json({ ok: true });
   }
 
   const result = await sendSigningLinkEmail({

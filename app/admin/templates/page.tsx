@@ -16,7 +16,7 @@ export default async function AdminTemplatesPage() {
   // page into the RSC payload — so every page must check access itself.
   if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
-  const { data: templates, error } = await supabase
+  const { data: allTemplates, error } = await supabase
     .from("templates")
     .select("template_type, content")
     .order("template_type", { ascending: true });
@@ -24,6 +24,9 @@ export default async function AdminTemplatesPage() {
   if (error) {
     console.error("Supabase templates list failed:", error);
   }
+
+  // Backup rows (e.g. model_release_previous) aren't real templates.
+  const templates = (allTemplates ?? []).filter((t: TemplateRow) => !t.template_type.endsWith("_previous"));
 
   return (
     <div className="mx-auto w-full max-w-4xl px-6 py-16 sm:px-10">

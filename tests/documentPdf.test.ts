@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { renderSignedDocumentPdf } from "@/lib/documents/pdf";
+import { renderSignedDocumentPdf, splitParagraphs } from "@/lib/documents/pdf";
 import { MODEL_RELEASE_SCHEMA } from "@/lib/documents/modelRelease";
 
 const PNG =
@@ -25,6 +25,15 @@ const base = {
   signerIp: "1.2.3.4",
   contractId: "abc-123",
 };
+
+describe("splitParagraphs", () => {
+  it("keeps single newlines as separate lines and blank lines as paragraph breaks", () => {
+    expect(splitParagraphs("1. MEDIA\nBody text here.\n\nLast updated: x\n\n\n")).toEqual([
+      ["1. MEDIA", "Body text here."],
+      ["Last updated: x"],
+    ]);
+  });
+});
 
 describe("renderSignedDocumentPdf", () => {
   it("renders a valid PDF", async () => {

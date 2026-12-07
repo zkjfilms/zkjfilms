@@ -22,9 +22,10 @@ export default async function NewContractPage() {
     console.error("Supabase templates list failed:", error);
   }
 
-  const templateTypes = (templates ?? []).map(
-    (t: { template_type: string }) => t.template_type,
-  );
+  const templateTypes = (templates ?? [])
+    .map((t: { template_type: string }) => t.template_type)
+    // Backup rows (e.g. model_release_previous) aren't real templates.
+    .filter((t: string) => !t.endsWith("_previous"));
 
   return (
     <div className="mx-auto w-full max-w-4xl px-6 py-16 sm:px-10">

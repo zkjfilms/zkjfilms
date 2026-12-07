@@ -96,7 +96,9 @@ export function validateSubmission(
   }
   const printedName = typeof b.printedName === "string" ? b.printedName.trim() : "";
   if (!printedName) return { ok: false, error: "Type your full legal name." };
+  if (printedName.length > 200) return { ok: false, error: "Name is too long (200 characters max)." };
   const email = typeof b.email === "string" ? b.email.trim() : "";
+  if (email.length > 254) return { ok: false, error: "Email address is too long (254 characters max)." };
   if (!EMAIL_REGEX.test(email)) return { ok: false, error: "Enter a valid email address." };
   let dob: string | null = null;
   if (schema.requireDob) {
@@ -105,7 +107,8 @@ export function validateSubmission(
     if (ageOn(dob, today) < schema.minAge) return { ok: false, error: `You must be at least ${schema.minAge} to sign.` };
   }
   const sig = typeof b.signaturePng === "string" ? b.signaturePng : "";
-  if (!SIGNATURE_RE.test(sig) || sig.length > MAX_SIGNATURE_CHARS) return { ok: false, error: "Please sign in the signature box." };
+  if (!SIGNATURE_RE.test(sig) || sig.length > MAX_SIGNATURE_CHARS || !sig.slice(sig.indexOf(",") + 1).startsWith("iVBORw0KGgo"))
+    return { ok: false, error: "Please sign in the signature box." };
   if (b.eConsent !== true) return { ok: false, error: "Please agree to sign electronically." };
   return { ok: true, value: { answers, printedName, dob, email, signaturePng: sig, eConsent: true } };
 }

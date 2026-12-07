@@ -179,22 +179,42 @@ export async function sendDocumentEmail(contractId: string): Promise<{ ok: true 
     const supabase = getSupabaseClient();
     const { data: row, error } = await supabase
       .from("contracts")
-      .select("id, client_name, client_email, signer_role, booking_id, appointment_date, form_schema, template_type")
+      .select("id, client_name, client_email, signer_role, signed, booking_id, series_id, appointment_date, form_schema, template_type")
       .eq("id", contractId)
       .maybeSingle();
     if (error || !row) return { ok: false, error: "Document not found." };
 
     let sessionWhen = "";
     let primaryName: string | null = null;
+    let toEmail: string | null = row.client_email;
     if (row.booking_id) {
-      const { data: booking } = await supabase
+      const { data: linked } = await supabase
         .from("bookings")
-        .select("start_time, end_time, client_name")
+        .select("start_time, end_time, client_name, client_email")
         .eq("id", row.booking_id)
         .maybeSingle();
+      let booking = linked;
+      if (row.series_id) {
+        // Series document: the session shown is the earliest still-confirmed
+        // booking in the series (the linked booking may be canceled).
+        const { data: next } = await supabase
+          .from("bookings")
+          .select("start_time, end_time, client_name, client_email")
+          .eq("series_id", row.series_id)
+          .eq("status", "confirmed")
+          .order("start_time", { ascending: true })
+          .limit(1);
+        if (next?.[0]) booking = next[0];
+      }
       if (booking) {
         sessionWhen = formatTimeRange(booking.start_time, booking.end_time);
         primaryName = booking.client_name;
+      }
+      // An email added to the booking after the document was created.
+      if (!toEmail && row.signer_role !== "partner" && !row.signed && linked?.client_email) {
+        toEmail = linked.client_email as string;
+        const { error: emailErr } = await supabase.from("contracts").update({ client_email: toEmail }).eq("id", contractId);
+        if (emailErr) console.error("document delivery: failed to backfill client_email:", emailErr);
       }
     }
     const schema = (row.form_schema as DocumentSchema | null) ?? getDocumentSchema(row.template_type);
@@ -211,7 +231,7 @@ export async function sendDocumentEmail(contractId: string): Promise<{ ok: true 
     }
 
     const result = await sendDocumentSigningEmail({
-      to: row.client_email,
+      to: toEmail,
       signerName: row.client_name,
       title: schema?.title ?? "Model release",
       url: `${SITE_URL}/sign/${row.id}`,
@@ -295,7 +315,7 @@ export async function notifyDocumentSigned(contractId: string): Promise<void> {
     const { data: row, error } = await supabase
       .from("contracts")
       .select(
-        "id, template_type, client_name, contract_text, signed_at, signer_ip, signature_png, form_schema, form_data, signer_role, booking_id, appointment_date",
+        "id, template_type, client_name, contract_text, signed_at, signer_ip, signer_user_agent, signature_png, form_schema, form_data, signer_role, booking_id, appointment_date",
       )
       .eq("id", contractId)
       .maybeSingle();
@@ -344,6 +364,7 @@ export async function notifyDocumentSigned(contractId: string): Promise<void> {
       signaturePng: row.signature_png ?? null,
       signedAt: row.signed_at ?? new Date().toISOString(),
       signerIp: row.signer_ip ?? null,
+      signerUserAgent: row.signer_user_agent ?? null,
       contractId: row.id,
     });
 
