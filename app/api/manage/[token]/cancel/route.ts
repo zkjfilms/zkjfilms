@@ -1,4 +1,5 @@
 import { getSupabaseClient } from "@/lib/supabase";
+import { sendBookingCanceledEmail, notifyOwner } from "@/lib/email";
 import { getStripeClient } from "@/lib/stripe";
 import { voidUnsignedDocuments } from "@/lib/documents/delivery";
 import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
@@ -12,7 +13,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
 
   const { data: booking, error } = await supabase
     .from("bookings")
-    .select("*")
+    .select("*, appointment_types(name)")
     .eq("booking_token", token)
     .eq("status", "confirmed")
     .maybeSingle();
@@ -65,10 +66,12 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   // (matches how many real-world coupon systems treat a redeemed code as
   // consumed regardless of what happens to the purchase afterward), not an
   // oversight — confirmed with the business owner.
+  let refundedCents: number | null = null;
   if (booking.payment_intent_id) {
     try {
       const stripe = getStripeClient();
-      await stripe.refunds.create({ payment_intent: booking.payment_intent_id });
+      const refund = await stripe.refunds.create({ payment_intent: booking.payment_intent_id });
+      refundedCents = refund.amount ?? null;
     } catch (err) {
       // Cancellation always succeeds even if the refund call fails —
       // same non-negotiable rule as the previous booking system. Flagged
@@ -77,6 +80,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
       console.error(`Refund failed for booking ${booking.id}, needs manual follow-up:`, err);
     }
   }
+
+  // The client gets a written confirmation of their own cancellation, and
+  // the studio hears about it. Neither may fail the request.
+  try {
+    const result = await sendBookingCanceledEmail({ booking, refundedCents });
+    if (!result.ok) console.error("Client cancel confirmation failed:", result.error);
+  } catch (err) {
+    console.error("Client cancel confirmation failed:", err);
+  }
+  await notifyOwner({ kind: "canceled", booking, refundedCents });
 
   await broadcastBookingChange({ date: utcIsoToBusinessDate(booking.start_time) });
 

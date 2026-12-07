@@ -3,7 +3,7 @@ import { fetchOpenSlotsForDate } from "@/lib/availabilityQuery";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { createFullPaymentCheckoutSession } from "@/lib/stripe";
 import { deliverBookingDocument } from "@/lib/documents/delivery";
-import { sendFreeBookingConfirmedEmail, sendBookingPaymentConfirmedEmail } from "@/lib/email";
+import { sendFreeBookingConfirmedEmail, sendBookingPaymentConfirmedEmail, notifyOwner } from "@/lib/email";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { turnstileFailureResponse, verifyTurnstileToken } from "@/lib/turnstile";
@@ -215,6 +215,8 @@ export async function POST(request: Request) {
     } catch (err) {
       console.error("Confirmation email failed (booking still confirmed):", err);
     }
+
+    await notifyOwner({ kind: "booked", booking: { ...booking, appointment_types: { name: type.name } } });
 
     await deliverBookingDocument(booking.id, { send: true });
 

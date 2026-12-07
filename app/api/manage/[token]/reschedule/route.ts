@@ -1,7 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { fetchOpenSlotsForDate } from "@/lib/availabilityQuery";
 import { deleteGoogleCalendarEvent, pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
-import { sendBookingRescheduledEmail } from "@/lib/email";
+import { sendBookingRescheduledEmail, notifyOwner } from "@/lib/email";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { utcIsoToBusinessDate, businessLocalToUtcIso, addMinutesToTime } from "@/lib/scheduling";
 
@@ -111,6 +111,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   } catch (err) {
     console.error("Reschedule confirmation email failed:", err);
   }
+
+  await notifyOwner({
+    kind: "rescheduled",
+    booking: { ...newBooking, appointment_types: type },
+    previousStart: current.start_time,
+    previousEnd: current.end_time,
+  });
 
   await broadcastBookingChange({ date: utcIsoToBusinessDate(current.start_time) });
   await broadcastBookingChange({ date: payload.date });
