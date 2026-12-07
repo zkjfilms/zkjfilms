@@ -152,6 +152,12 @@ export default async function AdminBookingPage({
         >
           {(galleriesRes.data ?? []).length > 0 ? "Create another gallery" : "Create gallery for this booking"}
         </Link>
+        <Link
+          href={`/admin/contracts/new?booking=${booking.id}`}
+          className="ml-6 mt-3 inline-block text-xs uppercase tracking-[0.15em] text-accent underline underline-offset-4"
+        >
+          New contract for this booking
+        </Link>
       </section>
     </div>
   );

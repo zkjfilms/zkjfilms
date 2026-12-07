@@ -1,3 +1,4 @@
+import { utcIsoToBusinessDate } from "@/lib/scheduling";
 import type { SupabaseClient } from "@supabase/supabase-js";
 // Looser than SLUG_PATTERN (used for new galleries) so galleries made
 // with the CLI's /^[a-z0-9-]+$/ rule stay manageable.
@@ -48,6 +49,7 @@ export type BookingOption = {
   clientName: string;
   clientEmail: string | null;
   typeName: string | null;
+  startDate: string; // YYYY-MM-DD in the studio time zone
 };
 
 // Recent and upcoming confirmed bookings to link a gallery to.
@@ -93,6 +95,7 @@ export async function fetchBookingOptions(
       clientName: b.client_name,
       clientEmail: b.client_email ?? null,
       typeName,
+      startDate: utcIsoToBusinessDate(b.start_time),
     };
   });
 }

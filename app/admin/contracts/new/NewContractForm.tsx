@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { SESSION_TYPES } from "@/lib/leads";
+import type { BookingOption } from "@/lib/galleryAdmin";
 import { formatTemplateType } from "@/lib/contracts";
 
 type Status = "idle" | "loading" | "error" | "created";
@@ -18,14 +18,40 @@ const EMPTY_FORM = {
   clientEmail: "",
   sessionType: "",
   sessionDate: "",
+  bookingId: "",
 };
+
+function prefillFrom(booking: BookingOption | undefined, base: typeof EMPTY_FORM): typeof EMPTY_FORM {
+  if (!booking) return { ...base, bookingId: "" };
+  return {
+    ...base,
+    bookingId: booking.id,
+    clientName: booking.clientName,
+    clientEmail: booking.clientEmail ?? base.clientEmail,
+    sessionType: booking.typeName ?? base.sessionType,
+    sessionDate: booking.startDate,
+  };
+}
 
 export default function NewContractForm({
   templateTypes,
+  bookings = [],
+  sessionTypes = [],
+  initialBookingId = "",
 }: {
   templateTypes: string[];
+  bookings?: BookingOption[];
+  sessionTypes?: string[];
+  initialBookingId?: string;
 }) {
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(() =>
+    prefillFrom(bookings.find((b) => b.id === initialBookingId), EMPTY_FORM),
+  );
+  // The picked booking's type stays selectable even if it's been renamed
+  // or made private since.
+  const typeChoices = form.sessionType && !sessionTypes.includes(form.sessionType)
+    ? [form.sessionType, ...sessionTypes]
+    : sessionTypes;
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
   const [created, setCreated] = useState<Contract | null>(null);
@@ -35,6 +61,10 @@ export default function NewContractForm({
     e: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) {
     const { name, value } = e.target;
+    if (name === "bookingId") {
+      setForm((prev) => prefillFrom(bookings.find((b) => b.id === value), prev));
+      return;
+    }
     setForm((prev) => ({ ...prev, [name]: value }));
   }
 
@@ -129,6 +159,34 @@ export default function NewContractForm({
       onSubmit={handleSubmit}
       className="max-w-lg space-y-4 border border-border p-6"
     >
+      {bookings.length > 0 && (
+        <div>
+          <label
+            htmlFor="bookingId"
+            className="block text-xs uppercase tracking-[0.15em] text-muted"
+          >
+            Booking (optional)
+          </label>
+          <select
+            id="bookingId"
+            name="bookingId"
+            value={form.bookingId}
+            onChange={handleChange}
+            className="mt-2 w-full border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
+          >
+            <option value="">Not linked — fill in below</option>
+            {bookings.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-muted">
+            Fills in the client, session and date, and shows the document on that booking.
+          </p>
+        </div>
+      )}
+
       <div>
         <label
           htmlFor="templateType"
@@ -207,7 +265,7 @@ export default function NewContractForm({
             className="mt-2 w-full border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
           >
             <option value="">—</option>
-            {SESSION_TYPES.map((type) => (
+            {typeChoices.map((type) => (
               <option key={type} value={type}>
                 {type}
               </option>

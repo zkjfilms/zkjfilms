@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import NewContractForm from "./NewContractForm";
+import { fetchBookingOptions, type BookingOption } from "@/lib/galleryAdmin";
+import { getSessionTypeOptions } from "@/lib/sessionTypeOptions";
 import { requireAdmin } from "@/lib/adminAccess";
 
 // robots noindex is inherited from app/admin/layout.tsx.
@@ -8,7 +10,11 @@ export function generateMetadata(): Metadata {
   return { title: "Admin — New Contract" };
 }
 
-export default async function NewContractPage() {
+export default async function NewContractPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ booking?: string }>;
+}) {
   // The admin layout swaps in the login gate, but Next still renders this
   // page into the RSC payload — so every page must check access itself.
   if (!(await requireAdmin())) return null;
@@ -21,6 +27,15 @@ export default async function NewContractPage() {
   if (error) {
     console.error("Supabase templates list failed:", error);
   }
+
+  const { booking } = await searchParams;
+  let bookings: BookingOption[] = [];
+  try {
+    bookings = await fetchBookingOptions(supabase, booking ?? null);
+  } catch (err) {
+    console.error("Booking options for new contract failed:", err);
+  }
+  const sessionTypes = await getSessionTypeOptions();
 
   const templateTypes = (templates ?? [])
     .map((t: { template_type: string }) => t.template_type)
@@ -43,7 +58,12 @@ export default async function NewContractPage() {
           No templates found. Add one in /admin/templates first.
         </p>
       ) : (
-        <NewContractForm templateTypes={templateTypes} />
+        <NewContractForm
+          templateTypes={templateTypes}
+          bookings={bookings}
+          sessionTypes={sessionTypes}
+          initialBookingId={booking && bookings.some((b) => b.id === booking) ? booking : ""}
+        />
       )}
     </div>
   );
