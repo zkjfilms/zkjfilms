@@ -10,6 +10,7 @@ import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { sendInvoiceBookingsConfirmedEmail, sendInvoiceBookingConflictEmail } from "@/lib/email";
 import { lineBookingsFromMetadata } from "@/lib/invoices";
+import { allocateInvoicePayment } from "@/lib/adminBooking";
 
 type InvoiceRow = {
   id: string;
@@ -167,6 +168,17 @@ export async function handleInvoicePaid(invoice: Stripe.Invoice): Promise<{ retr
     return { retry: false };
   }
 
+  // Record payment on the admin-invoiced booking(s). The `.is(null)` guard
+  // makes a redelivered event a no-op. A failed lookup asks Stripe to
+  // redeliver (every step of this handler is safe to repeat) rather than
+  // guessing which bookings were paid.
+  const paymentRecorded = await recordInvoicePayment(
+    supabase,
+    data.id,
+    data.booking_id,
+    invoice.amount_paid,
+  );
+
   // Bookings deferred until payment ride along in this invoice's Stripe
   // metadata (see lib/invoices.ts's createInvoice): one per dated line item
   // with a start time and appointment type. The pendingBooking* keys are the
@@ -190,7 +202,7 @@ export async function handleInvoicePaid(invoice: Stripe.Invoice): Promise<{ retr
     pending.push({ ...lineBooking, clientPhone, notes, location });
   }
   if (pending.length === 0) {
-    return { retry: false };
+    return { retry: !paymentRecorded };
   }
 
   const booked: { booking: BookingRow; typeName: string; created: boolean }[] = [];
@@ -253,7 +265,7 @@ export async function handleInvoicePaid(invoice: Stripe.Invoice): Promise<{ retr
     }
   }
 
-  return { retry: false };
+  return { retry: !paymentRecorded };
 }
 
 export async function handleInvoiceVoided(invoice: Stripe.Invoice): Promise<{ retry: boolean }> {
@@ -292,4 +304,50 @@ export async function handleInvoiceMarkedUncollectible(invoice: Stripe.Invoice):
     return { retry: false };
   }
   return { retry: false };
+}
+
+// Marks paid exactly the bookings this invoice billed (bookings.invoice_id
+// — set on every session when the invoice is created), splitting the paid
+// total across the still-unpaid ones with any remainder on the earliest.
+// Invoices that predate that column, or were linked from the general
+// invoices page, have no such bookings: the whole amount goes on the
+// invoices.booking_id booking, as before. Every write is guarded by
+// `.is("amount_paid_cents", null)`, so a redelivered event is a no-op.
+// Returns false only when the lookup failed (nothing was written).
+async function recordInvoicePayment(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  invoiceId: string,
+  linkedBookingId: string | null,
+  amountPaidCents: number,
+): Promise<boolean> {
+  const { data: billed, error } = await supabase
+    .from("bookings")
+    .select("id, start_time, amount_paid_cents")
+    .eq("invoice_id", invoiceId);
+  if (error) {
+    console.error(`Billed-bookings lookup failed for invoice ${invoiceId}:`, error);
+    return false;
+  }
+
+  let allocations: { id: string; amountCents: number }[];
+  if ((billed ?? []).length > 0) {
+    const unpaid = (billed ?? []).filter((b) => b.amount_paid_cents === null);
+    allocations = allocateInvoicePayment(unpaid, amountPaidCents);
+  } else if (linkedBookingId) {
+    allocations = [{ id: linkedBookingId, amountCents: amountPaidCents }];
+  } else {
+    return true;
+  }
+
+  for (const { id, amountCents } of allocations) {
+    const { error: payError } = await supabase
+      .from("bookings")
+      .update({ amount_paid_cents: amountCents, payment_method: "stripe" })
+      .eq("id", id)
+      .is("amount_paid_cents", null);
+    if (payError) {
+      console.error(`Failed to record invoice payment on booking ${id}:`, payError);
+    }
+  }
+  return true;
 }

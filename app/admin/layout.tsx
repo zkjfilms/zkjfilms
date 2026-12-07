@@ -5,6 +5,7 @@ import { ADMIN_ACCESS_COOKIE, isValidAccessToken } from "@/lib/adminAccess";
 import AdminGate from "./AdminGate";
 
 const NAV_LINKS = [
+  { href: "/admin/bookings", label: "Bookings" },
   { href: "/admin/dashboard", label: "Contracts" },
   { href: "/admin/availability", label: "Availability" },
   { href: "/admin/appointment-types", label: "Appointment Types" },

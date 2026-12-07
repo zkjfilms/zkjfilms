@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BUSINESS_TIME_ZONE, formatClockTime } from "@/lib/scheduling";
 
@@ -57,6 +58,18 @@ function formatBookingTime(iso: string): string {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(iso));
+}
+
+function customParams(date: string, typeId: string): string {
+  const params = new URLSearchParams({ date });
+  if (typeId) params.set("type", typeId);
+  return params.toString();
+}
+
+function slotParams(date: string, start: string, typeId: string): string {
+  const params = new URLSearchParams({ date, start });
+  if (typeId) params.set("type", typeId);
+  return params.toString();
 }
 
 function formatDateLabel(date: string): string {
@@ -212,15 +225,20 @@ export default function DayView({
               ) : (
                 <ul className="space-y-3">
                   {data.bookings.map((booking) => (
-                    <li key={booking.id} className="border border-border p-3 text-sm">
-                      <p className="text-foreground">{booking.client_name}</p>
-                      <p className="text-muted">
-                        {formatBookingTime(booking.start_time)}–
-                        {formatBookingTime(booking.end_time)}
-                      </p>
-                      <p className="text-xs uppercase tracking-[0.1em] text-accent">
-                        {booking.status}
-                      </p>
+                    <li key={booking.id} className="border border-border text-sm">
+                      <Link
+                        href={`/admin/bookings/${booking.id}`}
+                        className="block p-3 transition-colors hover:bg-border/10"
+                      >
+                        <p className="text-foreground">{booking.client_name}</p>
+                        <p className="text-muted">
+                          {formatBookingTime(booking.start_time)}–
+                          {formatBookingTime(booking.end_time)}
+                        </p>
+                        <p className="text-xs uppercase tracking-[0.1em] text-accent">
+                          {booking.status}
+                        </p>
+                      </Link>
                     </li>
                   ))}
                 </ul>
@@ -251,6 +269,12 @@ export default function DayView({
               <p className="mb-3 text-xs uppercase tracking-[0.15em] text-muted">
                 Open slots ({data.openSlots.length})
               </p>
+              <Link
+                href={`/admin/bookings/new?${customParams(date, appointmentTypeId)}`}
+                className="mb-3 inline-block text-xs uppercase tracking-[0.15em] text-accent hover:text-foreground"
+              >
+                Book a custom time
+              </Link>
               {data.openSlots.length === 0 ? (
                 <p className="text-sm text-muted">
                   {appointmentTypeId ? "No open slots." : "Choose an appointment type."}
@@ -258,8 +282,19 @@ export default function DayView({
               ) : (
                 <ul className="space-y-2">
                   {data.openSlots.map((slot) => (
-                    <li key={slot.startTime} className="text-sm text-foreground">
-                      {formatClockTime(slot.startTime)}–{formatClockTime(slot.endTime)}
+                    <li
+                      key={slot.startTime}
+                      className="flex items-center justify-between gap-3 text-sm text-foreground"
+                    >
+                      <span>
+                        {formatClockTime(slot.startTime)}–{formatClockTime(slot.endTime)}
+                      </span>
+                      <Link
+                        href={`/admin/bookings/new?${slotParams(date, slot.startTime, appointmentTypeId)}`}
+                        className="text-xs uppercase tracking-[0.15em] text-accent hover:text-foreground"
+                      >
+                        Book
+                      </Link>
                     </li>
                   ))}
                 </ul>

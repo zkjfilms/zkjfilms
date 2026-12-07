@@ -27,6 +27,7 @@ export async function handleBookingCheckoutCompleted(
       payment_intent_id: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id,
       amount_paid_cents: session.amount_total,
       pending_expires_at: null,
+      payment_method: "stripe",
     })
     .eq("id", bookingId)
     .eq("status", "pending")

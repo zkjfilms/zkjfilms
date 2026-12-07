@@ -90,7 +90,7 @@ export async function sendSigningLinkEmail(contract: {
 // in BUSINESS_TIME_ZONE with the timezone abbreviation appended — these run
 // on Vercel, whose runtime timezone is UTC.
 
-type BookingForEmail = {
+export type BookingForEmail = {
   client_name: string;
   client_email: string;
   start_time: string;
@@ -490,4 +490,71 @@ export async function sendContactInquiryEmail(params: {
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Unknown error." };
   }
+}
+
+// Sent from the admin booking routes when the admin creates bookings
+// directly. `details` is passed through (e.g. "Amount paid" for an
+// already-paid booking; empty for a free one).
+export async function sendAdminBookingsConfirmedEmail(params: {
+  clientName: string;
+  clientEmail: string;
+  bookings: (BookingForEmail & { typeName: string })[];
+  details: { label: string; value: string }[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const plural = params.bookings.length > 1;
+  const events = params.bookings.map((b) =>
+    bookingCalendarEvent({ ...b, appointment_types: { name: b.typeName } }, STUDIO_ADDRESS),
+  );
+
+  return sendClientEmail({
+    to: params.clientEmail,
+    subject: plural ? "Your sessions are confirmed" : `You're booked: ${params.bookings[0].typeName}`,
+    content: {
+      preheader: `${plural ? `${params.bookings.length} sessions` : "Your session"} confirmed.`,
+      eyebrow: "Booking confirmed",
+      heading: "You're all set",
+      greeting: `Hi ${firstName(params.clientName)},`,
+      intro: [
+        `Your ${plural ? "sessions are" : "session is"} confirmed. A calendar invitation is attached so you can add ${plural ? "everything" : "it"} to your calendar.`,
+      ],
+      sessions: params.bookings.map((b) => ({
+        title: b.typeName,
+        when: formatTimeRange(b.start_time, b.end_time),
+        location: STUDIO_ADDRESS,
+        manageUrl: manageUrlFor(b),
+      })),
+      details: params.details,
+      outro: ["If anything comes up or you have questions before your session, simply reply to this email."],
+    },
+    attachments: [calendarAttachment(events)],
+  });
+}
+
+// Sent from the admin cancel route. No calendar attachment: the Google
+// Calendar event is removed separately.
+export async function sendBookingCanceledEmail(params: {
+  booking: BookingForEmail;
+  refundedCents: number | null;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { booking, refundedCents } = params;
+  const typeName = appointmentTypeName(booking);
+  const when = formatTimeRange(booking.start_time, booking.end_time);
+  const intro = [`Your ${typeName} session on ${when} has been canceled.`];
+  if (refundedCents) {
+    intro.push(
+      `A full refund of ${formatCents(refundedCents)} has been issued to your original payment method; it can take 5–10 business days to appear.`,
+    );
+  }
+  return sendClientEmail({
+    to: booking.client_email,
+    subject: `Your session has been canceled: ${typeName}`,
+    content: {
+      preheader: `${typeName} on ${when} has been canceled.`,
+      eyebrow: "Booking canceled",
+      heading: "Your session has been canceled",
+      greeting: `Hi ${firstName(booking.client_name)},`,
+      intro,
+      outro: [`Want to find a new time? You can book again at ${SITE_URL}/book, or simply reply to this email.`],
+    },
+  });
 }
