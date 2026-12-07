@@ -1,6 +1,6 @@
 # Model release e-sign — design
 
-**Date:** 2026-12-07 · **Status:** owner approved ("This is all great", 2026-12-07)
+**Date:** 2026-12-07 · **Status:** owner approved ("This is all great", 2026-12-07); copy fixes + partner release added at owner's request
 
 ## Context
 
@@ -52,10 +52,38 @@ The owner wants the release delivered automatically for fine art / nude boudoir 
 - A contract snapshots `form_schema` (jsonb) at creation along with `contract_text`, so later code or template edits never change what was offered or signed.
 - `/admin/templates` save for a schema-backed type rejects content missing any of its markers.
 
-**Template text.**
-- The PDF wording is seeded into `templates.model_release`, with the opening blank → `{{client_name}}`, the consent blanks → markers, and the signature lines removed (the signing block replaces them).
-- The typo "oepn" is corrected to "open".
-- Seeded only if the row still contains the existing placeholder (`PLACEHOLDER TEXT`); otherwise the owner's text is kept.
+**Template text (owner-approved rewrite, 2026-12-07: "add the fixes you suggest that we can include, clean up the copy/condense").**
+- The release is rewritten and condensed from the PDF into six sections (exact text in the plan, Task 1 SQL):
+  1. Media permissions
+  2. Studio conduct
+  3. Consent to content (with the three field markers)
+  4. Age and identification
+  5. Release of liability
+  6. General
+- Fixes folded in:
+  - The Section 3 selections control over the Section 1 grant.
+  - "No image is published or shared until the Model has reviewed and approved it."
+  - Model usage rights are bounded by the visibility choice.
+  - A general right to pause, end or withdraw consent at any time.
+  - Conduct rules apply to both parties.
+  - Parties defined: Zach K. Johnson ("Photographer") of ZK Imagery, LLC.
+  - 18+ stated; one ID wording.
+  - Partners must sign their own release and show ID.
+  - Typos fixed; checkbox wording.
+- Standard clauses added for the owner's lawyer to review:
+  - the liability release limited "to the fullest extent permitted by law", excluding gross negligence and intentional misconduct;
+  - Missouri governing law;
+  - severability.
+- Left unchanged for the owner and their lawyer: the "won't keep a copy of the ID" promise (possible 18 U.S.C. § 2257 conflict for unsimulated content), copyright ownership, and a storage / take-down policy.
+- The SQL replaces `templates.model_release` when its content lacks the `{{field:medium}}` marker (old or placeholder text can't drive the form). It first copies the old content to a `model_release_previous` row so nothing is lost.
+
+**Partner releases.**
+- Any booking with a model release can get partner releases: the same `model_release` document, signed by a partner.
+- `contracts.signer_role` is `primary` (default) or `partner`. The one-active-per-booking unique index applies to `primary` only.
+- Booking detail → Document panel → **Add partner**: name and email (email optional, as for clients). It creates the partner's copy (`client_name` = partner name) and emails it when there's an email; otherwise the owner copies the link.
+- Partner copies list under the primary on the panel with the same status, PDF, resend, copy-link and void actions.
+- "Release unsigned" counts partner copies too: every active copy on the booking must be signed.
+- The owner's "signed" email says "Partner release signed — <partner> (for <client>'s session)".
 
 **Signing (`/sign/[id]`).**
 - Schema documents render the text with field groups inline at their markers, then the signing block.
@@ -109,9 +137,12 @@ alter table contracts add column if not exists form_data jsonb;
 alter table contracts add column if not exists signature_png text;
 alter table contracts add column if not exists signer_user_agent text;
 alter table contracts add column if not exists voided_at timestamptz;
+alter table contracts add column if not exists signer_role text not null default 'primary'
+  check (signer_role in ('primary', 'partner'));
 create index if not exists contracts_booking_id_idx on contracts (booking_id);
 create unique index if not exists contracts_one_active_per_booking
-  on contracts (booking_id, template_type) where booking_id is not null and voided_at is null;
+  on contracts (booking_id, template_type)
+  where booking_id is not null and voided_at is null and signer_role = 'primary';
 -- reschedule_booking v4 (v3 + contracts re-point)
 -- model_release template seed: update ... where content like '%PLACEHOLDER TEXT%'
 notify pgrst, 'reload schema';
