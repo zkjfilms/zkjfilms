@@ -651,3 +651,55 @@ alter table bookings add column if not exists series_id uuid;
 create index if not exists bookings_series_id_idx on bookings (series_id);
 update bookings set payment_method = 'stripe'
   where payment_intent_id is not null and payment_method is null;
+
+-- reschedule_booking, third revision (admin bookings): the replacement row
+-- must also carry forward the admin-bookings columns (source,
+-- payment_method, internal_notes, series_id) — same rule as the
+-- discount_code revision above. The old row now gets canceled_at like
+-- every other cancellation path, and any invoice linked to the old row is
+-- re-pointed at the replacement so the booking's invoice/payment status
+-- follows it. CREATE OR REPLACE keeps the function's ACL (the revoke near
+-- the RLS block); the revoke is re-stated below anyway so this block is
+-- safe to run on its own.
+create or replace function reschedule_booking(
+  p_booking_token uuid,
+  p_new_start timestamptz,
+  p_new_end timestamptz
+) returns bookings
+language plpgsql
+as $$
+declare
+  v_old bookings;
+  v_new bookings;
+begin
+  select * into v_old from bookings
+    where booking_token = p_booking_token and status = 'confirmed'
+    for update;
+
+  if not found then
+    raise exception 'booking_not_found_or_not_confirmed';
+  end if;
+
+  update bookings set status = 'canceled', canceled_at = now()
+    where id = v_old.id;
+
+  insert into bookings (
+    appointment_type_id, client_name, client_email, client_phone,
+    start_time, end_time, status, notes, booking_token,
+    payment_intent_id, amount_paid_cents, discount_code, discount_cents,
+    source, payment_method, internal_notes, series_id
+  ) values (
+    v_old.appointment_type_id, v_old.client_name, v_old.client_email, v_old.client_phone,
+    p_new_start, p_new_end, 'confirmed', v_old.notes, v_old.booking_token,
+    v_old.payment_intent_id, v_old.amount_paid_cents, v_old.discount_code, v_old.discount_cents,
+    v_old.source, v_old.payment_method, v_old.internal_notes, v_old.series_id
+  ) returning * into v_new;
+
+  update invoices set booking_id = v_new.id where booking_id = v_old.id;
+
+  return v_new;
+end;
+$$;
+
+revoke execute on function reschedule_booking(uuid, timestamptz, timestamptz)
+  from public, anon, authenticated;
