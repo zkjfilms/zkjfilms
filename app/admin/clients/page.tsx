@@ -5,6 +5,7 @@ import ClientDirectoryList from "./ClientDirectoryList";
 import UpcomingSessions from "./UpcomingSessions";
 import { hasUnsignedDocument } from "@/lib/documents/schema";
 import { requireAdmin } from "@/lib/adminAccess";
+import { oneRel } from "@/lib/relations";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Clients" };
@@ -36,8 +37,7 @@ function typeName(row: BookingRow): string {
 }
 
 function typeRel(row: BookingRow): TypeRel | null {
-  const rel = row.appointment_types;
-  return Array.isArray(rel) ? (rel[0] ?? null) : rel;
+  return oneRel(row.appointment_types);
 }
 
 export default async function AdminClientsPage() {

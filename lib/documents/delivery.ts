@@ -13,6 +13,7 @@ import {
   type DocumentSchema,
   type SignedFormData,
 } from "@/lib/documents/schema";
+import { oneRel } from "@/lib/relations";
 
 export type DocumentRow = {
   id: string;
@@ -58,9 +59,7 @@ async function loadBooking(bookingId: string): Promise<BookingForDoc | null> {
 }
 
 function typeOf(booking: BookingForDoc): { name: string; booking_document: string | null } | null {
-  const rel = booking.appointment_types;
-  if (!rel) return null;
-  return Array.isArray(rel) ? (rel[0] ?? null) : rel;
+  return oneRel(booking.appointment_types);
 }
 
 async function findActivePrimary(booking: BookingForDoc, templateType: string): Promise<DocumentRow | null> {

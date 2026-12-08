@@ -4,6 +4,7 @@ import { formatTimeRange, formatCents, formatBusinessDate } from "@/lib/format";
 import { escapeHtml, renderEmail, type EmailContent } from "@/lib/emailLayout";
 import { documentPdfFilename } from "@/lib/documents/filename";
 import { buildIcs, bookingEventUid, type CalendarEvent } from "@/lib/ics";
+import { oneRel } from "@/lib/relations";
 
 
 const FROM_ADDRESS = `${BUSINESS.name} <${BUSINESS.email}>`;
@@ -105,9 +106,7 @@ export type BookingForEmail = {
 };
 
 function appointmentTypeName(booking: BookingForEmail): string {
-  const rel = booking.appointment_types;
-  if (!rel) return "Your session";
-  return Array.isArray(rel) ? (rel[0]?.name ?? "Your session") : rel.name;
+  return oneRel(booking.appointment_types)?.name ?? "Your session";
 }
 
 function manageUrlFor(booking: { booking_token: string }): string {

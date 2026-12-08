@@ -4,6 +4,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/adminAccess";
 import { formatBusinessDateTime, formatCents } from "@/lib/format";
 import { businessDayUtcBounds, utcIsoToBusinessDate, BUSINESS_TIME_ZONE } from "@/lib/scheduling";
+import { oneRel } from "@/lib/relations";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Today" };
@@ -20,8 +21,7 @@ type SessionRow = {
 };
 
 function rel(row: SessionRow): TypeRel | null {
-  const r = row.appointment_types;
-  return Array.isArray(r) ? (r[0] ?? null) : r;
+  return oneRel(row.appointment_types);
 }
 
 // Date.now() stays in plain helpers, not the component body (purity rule).

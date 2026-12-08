@@ -1,5 +1,6 @@
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUuid, oneRel } from "@/lib/relations";
 // Looser than SLUG_PATTERN (used for new galleries) so galleries made
 // with the CLI's /^[a-z0-9-]+$/ rule stay manageable.
 const EXISTING_SLUG_PATTERN = /^[a-z0-9-]{1,100}$/;
@@ -71,7 +72,7 @@ export async function fetchBookingOptions(
     .limit(300);
   if (error) throw error;
   const rows = [...(data ?? [])];
-  if (includeId && /^[0-9a-f-]{36}$/i.test(includeId) && !rows.some((r) => r.id === includeId)) {
+  if (isUuid(includeId) && !rows.some((r) => r.id === includeId)) {
     const { data: extra, error: extraError } = await supabase
       .from("bookings")
       .select(columns)
@@ -81,8 +82,7 @@ export async function fetchBookingOptions(
     if (extra) rows.unshift(extra);
   }
   return rows.map((b) => {
-    const type = Array.isArray(b.appointment_types) ? b.appointment_types[0] : b.appointment_types;
-    const typeName = (type as { name?: string } | null)?.name ?? null;
+    const typeName = (oneRel(b.appointment_types) as { name?: string } | null)?.name ?? null;
     const date = new Date(b.start_time).toLocaleDateString("en-US", {
       timeZone: "America/Chicago",
       month: "short",

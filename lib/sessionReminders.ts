@@ -3,6 +3,7 @@ import { fillTemplate } from "@/lib/contracts";
 import { sendSessionReminderEmail } from "@/lib/email";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { SITE_URL } from "@/lib/seo";
+import { oneRel } from "@/lib/relations";
 
 type UnsignedDoc = { id: string; booking_id: string | null; series_id: string | null; signer_role: string; created_at: string };
 
@@ -22,9 +23,7 @@ type DueBooking = {
 };
 
 function appointmentType(booking: DueBooking): AppointmentTypeInfo | null {
-  const rel = booking.appointment_types;
-  if (!rel) return null;
-  return Array.isArray(rel) ? (rel[0] ?? null) : rel;
+  return oneRel(booking.appointment_types);
 }
 
 function formatSessionDate(iso: string): string {

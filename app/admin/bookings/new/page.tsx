@@ -3,6 +3,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { getConfirmedBookingClients } from "@/lib/clientDirectory";
 import AdminBookingForm from "./AdminBookingForm";
 import { requireAdmin } from "@/lib/adminAccess";
+import { isUuid } from "@/lib/relations";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -39,7 +40,7 @@ export default async function NewAdminBookingPage({
   // "Book again" passes one of the client's booking ids (?from=) instead
   // of their details, for the same reason.
   const fromId = first(sp.from);
-  if (/^[0-9a-f-]{36}$/i.test(fromId)) {
+  if (isUuid(fromId)) {
     const { data, error: fromError } = await supabase
       .from("bookings")
       .select("client_name, client_email, client_phone")
@@ -48,7 +49,7 @@ export default async function NewAdminBookingPage({
     if (fromError) console.error("Book-again lookup failed:", fromError);
     if (data) lead = { name: data.client_name, email: data.client_email ?? "", phone: data.client_phone };
   }
-  if (/^[0-9a-f-]{36}$/i.test(leadId)) {
+  if (isUuid(leadId)) {
     const { data, error: leadError } = await supabase
       .from("leads")
       .select("name, email")

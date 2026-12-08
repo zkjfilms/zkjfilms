@@ -20,7 +20,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { downloadZip } from "client-zip";
 import sharp from "sharp";
 import { requireEnv } from "@/lib/env";
-import { galleryFingerprint, galleryPreviewKeys, getR2Client, listAllObjects } from "@/lib/r2";
+import { galleryFingerprint, galleryPrefixes, galleryPreviewKeys, getR2Client, listAllObjects } from "@/lib/r2";
 import { PART_SIZE, MULTIPART_THRESHOLD, partCount } from "@/lib/galleryUploads";
 
 // Upload links outlive a slow multi-GB upload.
@@ -36,7 +36,7 @@ function bucket(): string {
 }
 
 export function originalKey(slug: string, filename: string): string {
-  return `galleries/${slug}/${filename}`;
+  return `${galleryPrefixes(slug).originals}${filename}`;
 }
 
 // True if any original or preview is still stored under this address —
@@ -45,8 +45,8 @@ export function originalKey(slug: string, filename: string): string {
 export async function hasStoredFiles(slug: string): Promise<boolean> {
   const client = getR2Client();
   const [originals, previews] = await Promise.all([
-    listAllObjects(client, `galleries/${slug}/`),
-    listAllObjects(client, `gallery-previews/${slug}/`),
+    listAllObjects(client, galleryPrefixes(slug).originals),
+    listAllObjects(client, galleryPrefixes(slug).previews),
   ]);
   return originals.length > 0 || previews.length > 0;
 }
@@ -54,7 +54,7 @@ export async function hasStoredFiles(slug: string): Promise<boolean> {
 export type OriginalFile = { filename: string; size: number };
 
 export async function listOriginals(slug: string): Promise<OriginalFile[]> {
-  const prefix = `galleries/${slug}/`;
+  const prefix = galleryPrefixes(slug).originals;
   const objects = await listAllObjects(getR2Client(), prefix);
   return objects.map((o) => ({ filename: o.Key.slice(prefix.length), size: o.Size }));
 }
@@ -178,7 +178,7 @@ export async function removePhotos(slug: string, filenames: string[]): Promise<v
     const p = galleryPreviewKeys(slug, f);
     return [originalKey(slug, f), p.thumb, p.large];
   });
-  const zips = await listAllObjects(getR2Client(), `gallery-zips/${slug}/`);
+  const zips = await listAllObjects(getR2Client(), galleryPrefixes(slug).zips);
   await deleteKeys([...keys, ...zips.map((z) => z.Key)]);
 }
 
@@ -186,9 +186,9 @@ export async function removePhotos(slug: string, filenames: string[]): Promise<v
 export async function deleteAllGalleryFiles(slug: string): Promise<number> {
   const client = getR2Client();
   const [originals, previews, zips] = await Promise.all([
-    listAllObjects(client, `galleries/${slug}/`),
-    listAllObjects(client, `gallery-previews/${slug}/`),
-    listAllObjects(client, `gallery-zips/${slug}/`),
+    listAllObjects(client, galleryPrefixes(slug).originals),
+    listAllObjects(client, galleryPrefixes(slug).previews),
+    listAllObjects(client, galleryPrefixes(slug).zips),
   ]);
   await deleteKeys([...originals, ...previews, ...zips].map((o) => o.Key));
   return originals.length;
@@ -198,10 +198,10 @@ export type ZipStatus = { upToDate: boolean; fileCount: number; totalBytes: numb
 
 async function zipState(slug: string) {
   const client = getR2Client();
-  const prefix = `galleries/${slug}/`;
+  const prefix = galleryPrefixes(slug).originals;
   const [originals, zips] = await Promise.all([
     listAllObjects(client, prefix),
-    listAllObjects(client, `gallery-zips/${slug}/`),
+    listAllObjects(client, galleryPrefixes(slug).zips),
   ]);
   const files = originals.map((o) => ({
     filename: o.Key.slice(prefix.length),
@@ -209,7 +209,7 @@ async function zipState(slug: string) {
     etag: o.ETag,
     size: o.Size,
   }));
-  const zipKey = `gallery-zips/${slug}/${galleryFingerprint(files)}.zip`;
+  const zipKey = `${galleryPrefixes(slug).zips}${galleryFingerprint(files)}.zip`;
   return { files, zips, zipKey };
 }
 

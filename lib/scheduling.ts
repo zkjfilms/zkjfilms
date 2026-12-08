@@ -274,11 +274,6 @@ export function formatClockTime(time: string): string {
   return `${hours12}:${minutesStr}${period}`;
 }
 
-// Postgres "HH:MM:SS" -> the "HH:MM" an <input type="time"> expects.
-export function toInputTime(value: string): string {
-  return value.slice(0, 5);
-}
-
 export function daysInMonth(year: number, month: number): string[] {
   const days: string[] = [];
   const date = new Date(year, month - 1, 1);

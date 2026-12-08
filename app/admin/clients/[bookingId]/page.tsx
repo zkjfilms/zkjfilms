@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { ilikeExact } from "@/lib/documents/delivery";
 import { formatBusinessDate, formatCents, formatTimeRange } from "@/lib/format";
 import { LEAD_STATUS_LABELS, type LeadStatus } from "@/lib/leads";
+import { isUuid, oneRel } from "@/lib/relations";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Client" };
@@ -29,8 +30,7 @@ type BookingRow = {
 };
 
 function typeName(b: BookingRow): string {
-  const r = b.appointment_types;
-  return (Array.isArray(r) ? r[0]?.name : r?.name) ?? "Session";
+  return oneRel(b.appointment_types)?.name ?? "Session";
 }
 
 function nowMs(): number {
@@ -55,7 +55,7 @@ export default async function ClientProfilePage({ params }: { params: Promise<{ 
       </Link>
     </div>
   );
-  if (!/^[0-9a-f-]{36}$/i.test(bookingId)) return notFound;
+  if (!isUuid(bookingId)) return notFound;
 
   const { data: anchor, error: anchorError } = await supabase
     .from("bookings")

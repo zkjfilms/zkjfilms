@@ -23,6 +23,7 @@ import { formatCents } from "@/lib/format";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { businessLocalToUtcIso } from "@/lib/scheduling";
+import { oneRel } from "@/lib/relations";
 
 const PAGE_SIZE = 50;
 const INVALID_TIME = "Please enter a valid date and time.";
@@ -284,8 +285,7 @@ export async function GET(request: Request) {
 
   const hasMore = data.length > PAGE_SIZE;
   const bookings: AdminBookingListRow[] = data.slice(0, PAGE_SIZE).map((b) => {
-    const rel = b.appointment_types as { name: string } | { name: string }[] | null;
-    const typeName = Array.isArray(rel) ? (rel[0]?.name ?? "") : (rel?.name ?? "");
+    const typeName = oneRel(b.appointment_types as { name: string } | { name: string }[] | null)?.name ?? "";
     return {
       id: b.id,
       client_name: b.client_name,

@@ -4,6 +4,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { fillTemplate, formatTemplateType } from "@/lib/contracts";
 import { EMAIL_REGEX } from "@/lib/scheduling";
 import { getDocumentSchema, missingMarkers } from "@/lib/documents/schema";
+import { isUuid } from "@/lib/relations";
 
 type Payload = {
   templateType: string;
@@ -22,7 +23,7 @@ function parsePayload(body: unknown): Payload | null {
     bookingId !== undefined &&
     bookingId !== null &&
     bookingId !== "" &&
-    (typeof bookingId !== "string" || !/^[0-9a-f-]{36}$/i.test(bookingId))
+    !isUuid(bookingId)
   ) {
     return null;
   }

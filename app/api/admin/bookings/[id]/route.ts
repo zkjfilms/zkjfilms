@@ -8,6 +8,7 @@ import { sendBookingRescheduledEmail } from "@/lib/email";
 import { deleteGoogleCalendarEvent, pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { businessLocalToUtcIso, utcIsoToBusinessDate } from "@/lib/scheduling";
+import { oneRel } from "@/lib/relations";
 
 const INVALID_TIME = "Please enter a valid date and time.";
 
@@ -149,8 +150,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   // Hard rule: a booking whose type has no (or a different) document must not
   // keep an unsigned one of the old kind around to be sent or reminded about.
   if (body.appointmentTypeId !== undefined && body.appointmentTypeId !== booking.appointment_type_id) {
-    const oldRel = booking.appointment_types as { booking_document?: string | null } | { booking_document?: string | null }[] | null;
-    const oldDocument = (Array.isArray(oldRel) ? oldRel[0] : oldRel)?.booking_document ?? null;
+    type DocRel = { booking_document?: string | null };
+    const oldDocument = oneRel(booking.appointment_types as DocRel | DocRel[] | null)?.booking_document ?? null;
     if (oldDocument !== newTypeDocument) {
       try {
         await voidUnsignedDocuments(id);

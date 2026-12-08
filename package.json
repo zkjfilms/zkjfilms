@@ -8,7 +8,7 @@
     "test:watch": "vitest",
     "build": "vitest run && next build",
     "start": "next start",
-    "lint": "eslint app components lib scripts",
+    "lint": "eslint app components lib scripts tests",
     "gallery:list": "node --env-file=.env.local scripts/gallery.mjs list",
     "gallery:create": "node --env-file=.env.local scripts/gallery.mjs create",
     "gallery:upload": "node --env-file=.env.local scripts/gallery.mjs upload",

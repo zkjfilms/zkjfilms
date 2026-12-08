@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { coveringInvoice, INVOICE_COVERAGE_SELECT, isRealDate } from "@/lib/adminBooking";
 import { invoiceAdminBookings } from "@/lib/adminBookingInvoice";
+import { oneRel } from "@/lib/relations";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -19,8 +20,7 @@ function isCovered(b: { id: string; invoice?: unknown; linked_invoices?: unknown
 }
 
 function typeNameOf(rel: unknown): string {
-  const t = rel as { name: string } | { name: string }[] | null;
-  return (Array.isArray(t) ? t[0]?.name : t?.name) ?? "Session";
+  return oneRel(rel as { name: string } | { name: string }[] | null)?.name ?? "Session";
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

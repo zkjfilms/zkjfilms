@@ -11,7 +11,7 @@ describe("ROUTES", () => {
   it.each(entries)("%s title fits in 60 chars with the site suffix", (key) => {
     expect(fullTitle(key).length).toBeLessThanOrEqual(60);
   });
-  it.each(entries)("%s non-home title is ≤ 42 chars", (key, r) => {
+  it.each(entries)("%s non-home title is ≤ 42 chars", (_key, r) => {
     if (!r.absoluteTitle) expect(r.title.length).toBeLessThanOrEqual(42);
   });
   it.each(entries)("%s description is 50–155 chars", (_k, r) => {

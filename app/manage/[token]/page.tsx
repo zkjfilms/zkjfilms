@@ -5,6 +5,7 @@ import { formatTemplateType } from "@/lib/contracts";
 import { getFaqItems } from "@/lib/faq";
 import { STUDIO_ADDRESS } from "@/lib/seo";
 import { formatBusinessDateTime } from "@/lib/format";
+import { oneRel } from "@/lib/relations";
 
 export function generateMetadata(): Metadata {
   return { title: "Manage Your Booking", robots: { index: false, follow: false } };
@@ -117,9 +118,7 @@ export default async function ManagePage({
     console.error("Manage page FAQ lookup failed:", err);
   }
 
-  const appointmentType = Array.isArray(booking.appointment_types)
-    ? (booking.appointment_types[0] ?? null)
-    : booking.appointment_types;
+  const appointmentType = oneRel(booking.appointment_types);
   return (
     <ManageBooking
       booking={{

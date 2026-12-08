@@ -1,6 +1,7 @@
 import { google } from "googleapis";
 import { getSupabaseClient } from "@/lib/supabase";
 import { requireEnv } from "@/lib/env";
+import { oneRel } from "@/lib/relations";
 
 function getGoogleOAuthClient() {
   return new google.auth.OAuth2(
@@ -88,9 +89,7 @@ type BookingForCalendar = {
 };
 
 function typeNameFor(booking: BookingForCalendar): string {
-  const rel = booking.appointment_types;
-  if (!rel) return "Appointment";
-  return Array.isArray(rel) ? (rel[0]?.name ?? "Appointment") : rel.name;
+  return oneRel(booking.appointment_types)?.name ?? "Appointment";
 }
 
 export async function pushBookingToGoogleCalendar(booking: BookingForCalendar): Promise<string | null> {

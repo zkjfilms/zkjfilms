@@ -1,6 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { isGalleryUnavailable } from "@/lib/gallery";
 import { isValidFavoriteToken } from "@/lib/galleryFavoriteToken";
+import { galleryPrefixes } from "@/lib/r2";
 
 type Payload = {
   slug: string;
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
   // prefix (matching listGallery in lib/r2.ts) — otherwise a valid
   // token for one gallery could be used to favorite/unfavorite an
   // arbitrary key in another gallery's namespace.
-  if (!payload.imageKey.startsWith(`galleries/${payload.slug}/`)) {
+  if (!payload.imageKey.startsWith(galleryPrefixes(payload.slug).originals)) {
     return Response.json({ error: "Invalid request." }, { status: 400 });
   }
 

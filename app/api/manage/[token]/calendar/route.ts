@@ -1,6 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { buildIcs, bookingEventUid } from "@/lib/ics";
 import { BUSINESS, SITE_URL, STUDIO_ADDRESS } from "@/lib/seo";
+import { oneRel } from "@/lib/relations";
 
 // "Add to calendar" on the client's booking page: the same event (same UID)
 // as the confirmation email's invite, so adding it twice updates rather
@@ -17,8 +18,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   if (error) console.error("Calendar file lookup failed:", error);
   if (!booking) return new Response("Booking not found.", { status: 404 });
 
-  const rel = booking.appointment_types as { name: string } | { name: string }[] | null;
-  const typeName = (Array.isArray(rel) ? rel[0]?.name : rel?.name) ?? "Session";
+  const typeName = oneRel(booking.appointment_types as { name: string } | { name: string }[] | null)?.name ?? "Session";
   const manageUrl = `${SITE_URL}/manage/${booking.booking_token}`;
   const ics = buildIcs([
     {
