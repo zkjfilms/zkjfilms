@@ -93,13 +93,7 @@ export default async function AdminGalleryDetailPage({
     <div className="mx-auto w-full max-w-5xl px-6 py-16 sm:px-10">
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Link
-            href="/admin/galleries"
-            className="text-xs uppercase tracking-[0.2em] text-muted underline-offset-4 hover:underline"
-          >
-            &larr; All galleries
-          </Link>
-          <h1 className="mt-3 font-serif text-3xl italic text-foreground sm:text-4xl">
+          <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">
             {gallery.title}
           </h1>
           <p className="mt-1 text-sm text-muted">

@@ -79,13 +79,7 @@ export default function BookingDetail({
   return (
     <div className="space-y-8">
       <div>
-        <Link
-          href="/admin/bookings"
-          className="text-xs uppercase tracking-[0.15em] text-muted hover:text-foreground"
-        >
-          ← Bookings
-        </Link>
-        <h1 className="mt-4 font-serif text-3xl italic text-foreground sm:text-4xl">
+        <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">
           {booking.client_name}
         </h1>
         <Link

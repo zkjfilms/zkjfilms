@@ -135,10 +135,7 @@ export default async function ClientProfilePage({ params }: { params: Promise<{ 
 
   return (
     <div className="mx-auto w-full max-w-4xl px-6 py-12 sm:px-10">
-      <Link href="/admin/clients" className="text-xs uppercase tracking-[0.15em] text-muted hover:text-foreground">
-        ← All clients
-      </Link>
-      <div className="mb-8 mt-4 flex flex-wrap items-end justify-between gap-4">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">{latest.client_name}</h1>
           <p className="mt-2 space-x-4 text-sm text-muted">

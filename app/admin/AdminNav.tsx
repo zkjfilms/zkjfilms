@@ -40,10 +40,46 @@ function isActive(pathname: string, href: string): boolean {
   return href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+// Breadcrumb names for each admin section and for the kinds of page
+// beneath one (a /new form or a single record).
+const SECTION_LABELS: Record<string, string> = {
+  bookings: "Bookings",
+  availability: "Availability",
+  "appointment-types": "Session types",
+  "discount-codes": "Discount codes",
+  clients: "Clients",
+  leads: "Leads",
+  galleries: "Galleries",
+  contracts: "Contracts",
+  invoices: "Invoices",
+  templates: "Templates",
+};
+const RECORD_LABELS: Record<string, string> = {
+  bookings: "Booking",
+  clients: "Client",
+  galleries: "Gallery",
+};
+
+function breadcrumbs(pathname: string): { href: string; label: string }[] {
+  const parts = pathname.replace(/^\/admin\/?/, "").split("/").filter(Boolean);
+  if (parts.length === 0) return [];
+  const crumbs = [{ href: "/admin", label: "Today" }];
+  const section = parts[0];
+  crumbs.push({ href: `/admin/${section}`, label: SECTION_LABELS[section] ?? section });
+  if (parts[1]) {
+    crumbs.push({
+      href: `/admin/${section}/${parts[1]}`,
+      label: parts[1] === "new" ? "New" : (RECORD_LABELS[section] ?? "Details"),
+    });
+  }
+  return crumbs;
+}
+
 const LINK = "whitespace-nowrap text-xs uppercase tracking-[0.2em] transition-colors hover:text-foreground";
 
 export default function AdminNav() {
   const pathname = usePathname() ?? "";
+  const crumbs = breadcrumbs(pathname);
   const activeGroup = GROUPS.find((g) => isActive(pathname, g.href) || g.links.some((l) => isActive(pathname, l.href)));
 
   return (
@@ -76,6 +112,35 @@ export default function AdminNav() {
               {link.label}
             </Link>
           ))}
+        </nav>
+      )}
+      {crumbs.length > 0 && (
+        <nav
+          aria-label="Breadcrumb"
+          className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/60 px-6 py-2.5 text-xs text-muted sm:px-10"
+        >
+          <Link
+            href={crumbs[crumbs.length - 2].href}
+            aria-label={`Back to ${crumbs[crumbs.length - 2].label}`}
+            className="mr-1 text-base leading-none text-foreground transition-colors hover:text-accent"
+          >
+            ←
+          </Link>
+          {crumbs.map((crumb, i) => {
+            const last = i === crumbs.length - 1;
+            return (
+              <span key={crumb.href} className="flex items-center gap-2">
+                {i > 0 && <span aria-hidden="true">›</span>}
+                {last ? (
+                  <span aria-current="page" className="text-foreground">{crumb.label}</span>
+                ) : (
+                  <Link href={crumb.href} className="transition-colors hover:text-foreground hover:underline">
+                    {crumb.label}
+                  </Link>
+                )}
+              </span>
+            );
+          })}
         </nav>
       )}
     </div>
