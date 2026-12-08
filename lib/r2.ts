@@ -2,7 +2,6 @@
 // feature to store and serve photos and videos.
 
 import { createHash } from "node:crypto";
-import { extname } from "node:path";
 import {
   GetObjectCommand,
   ListObjectsV2Command,
@@ -10,6 +9,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { requireEnv } from "@/lib/env";
+import { isVideoFilename } from "@/lib/galleryUploads";
 
 const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME ?? "";
 
@@ -46,7 +46,7 @@ export type GalleryMedia = {
 };
 
 // A ready-made zip of the whole gallery's originals, rebuilt after uploads
-// in Admin → Galleries (or by `npm run gallery:upload` / `gallery:zip`). Null when there isn't one or
+// in Admin → Galleries. Null when there isn't one or
 // it's out of date — the UI then builds the zip in the browser instead.
 export type GalleryZip = {
   url: string;
@@ -58,8 +58,7 @@ export type GalleryListing = {
   fullZip: GalleryZip | null;
 };
 
-// Where each gallery's files live in the bucket. scripts/gallery.mjs uses
-// the same layout — keep the two in sync by hand.
+// Where each gallery's files live in the bucket.
 export function galleryPrefixes(slug: string) {
   return {
     originals: `galleries/${slug}/`,
@@ -69,7 +68,7 @@ export function galleryPrefixes(slug: string) {
 }
 
 // Downsized WebP copies of each gallery photo, made when a photo is uploaded
-// (Admin → Galleries, or `npm run gallery:upload` / `gallery:previews`). They live outside galleries/<slug>/
+// in Admin → Galleries. They live outside galleries/<slug>/
 // on purpose so the listing below, favorites and zip downloads only ever
 // see the originals.
 export function galleryPreviewKeys(slug: string, filename: string) {
@@ -83,8 +82,7 @@ export function galleryPreviewKeys(slug: string, filename: string) {
 // where the fingerprint is a hash of every original's filename + ETag at
 // build time. Any later change to the gallery (a photo added, removed or
 // re-uploaded) changes the fingerprint, so a stale zip simply doesn't
-// match and is never served. scripts/gallery.mjs galleryFingerprint() must
-// compute exactly the same value.
+// match and is never served.
 export function galleryFingerprint(objects: { filename: string; etag: string }[]): string {
   const lines = objects
     .map((o) => `${o.filename}\t${o.etag.replaceAll('"', "")}`)
@@ -119,15 +117,6 @@ export function contentDisposition(filename: string): string {
 }
 
 export const SIGNED_URL_EXPIRY_SECONDS = 60 * 60; // 1 hour
-
-// Kept in sync with UPLOAD_CONTENT_TYPES's video entries in
-// scripts/gallery.mjs by hand — that script can't import this file since
-// it runs as plain Node, not through Next/TypeScript.
-const VIDEO_EXTENSIONS = new Set([".mp4"]);
-
-function isVideoFile(filename: string): boolean {
-  return VIDEO_EXTENSIONS.has(extname(filename).toLowerCase());
-}
 
 // A gallery can hold a mix of photos and short client-delivery videos —
 // this list treats them uniformly (same signed-URL mechanism, same
@@ -173,7 +162,7 @@ export async function listGallery(slug: string): Promise<GalleryListing> {
   const images = await Promise.all(
     objects.map(async (obj): Promise<GalleryMedia> => {
       const filename = obj.Key.slice(prefix.length);
-      const isVideo = isVideoFile(filename);
+      const isVideo = isVideoFilename(filename);
       const preview = galleryPreviewKeys(slug, filename);
       const hasPreviews =
         !isVideo && previewSizes.has(preview.thumb) && previewSizes.has(preview.large);

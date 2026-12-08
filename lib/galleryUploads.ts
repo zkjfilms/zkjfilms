@@ -1,6 +1,5 @@
 // Pure rules for admin gallery uploads — shared by the API routes and the
-// browser uploader. Mirrors scripts/gallery.mjs (content types, size caps,
-// preview sizes) so galleries made either way look the same.
+// browser uploader (content types, size caps, multipart sizes, web addresses).
 
 export const UPLOAD_CONTENT_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -30,6 +29,10 @@ export function extensionOf(filename: string): string {
   return dot === -1 ? "" : filename.slice(dot).toLowerCase();
 }
 
+export function isVideoFilename(filename: string): boolean {
+  return UPLOAD_CONTENT_TYPES[extensionOf(filename)]?.startsWith("video/") ?? false;
+}
+
 export type UploadCheck =
   | { ok: true; contentType: string; isVideo: boolean; previewable: boolean }
   | { ok: false; reason: string };
@@ -46,7 +49,7 @@ export function checkUpload(filename: string, size: number): UploadCheck {
   const ext = extensionOf(filename);
   const contentType = UPLOAD_CONTENT_TYPES[ext];
   if (!contentType) return { ok: false, reason: "Not a photo or MP4 video." };
-  const isVideo = ext === ".mp4";
+  const isVideo = isVideoFilename(filename);
   const max = isVideo ? MAX_VIDEO_UPLOAD_BYTES : MAX_IMAGE_UPLOAD_BYTES;
   if (!Number.isFinite(size) || size <= 0) return { ok: false, reason: "Empty file." };
   if (size > max) return { ok: false, reason: `Larger than ${isVideo ? "50 GB" : "200 MB"}.` };

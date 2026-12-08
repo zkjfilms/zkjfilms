@@ -1,6 +1,5 @@
-// TypeScript-side twin of scripts/gallery.mjs's generatePassword()/
-// generatePin() — that script runs as plain Node and can't import this
-// file, so this is kept in sync by hand. Same word list, same shapes.
+// Gallery passwords (word-word-number style) and PINs, made when a gallery
+// is created or the client is sent fresh credentials.
 
 import { randomInt } from "node:crypto";
 

@@ -1,6 +1,6 @@
 // Server-side R2 operations for managing client galleries from the admin:
 // upload URLs, previews, photo removal, the full-gallery zip and deletion.
-// Same storage layout as scripts/gallery.mjs:
+// Storage layout (see galleryPrefixes in lib/r2.ts):
 //   galleries/<slug>/<filename>                       originals
 //   gallery-previews/<slug>/{thumb,large}/<file>.webp  grid + lightbox
 //   gallery-zips/<slug>/<fingerprint>.zip              "Download all"
@@ -40,7 +40,7 @@ export function originalKey(slug: string, filename: string): string {
 }
 
 // True if any original or preview is still stored under this address —
-// e.g. left by `gallery:delete --keep-photos` or a delete that failed
+// e.g. left by an older gallery deleted without its photos, or a delete that failed
 // partway. A new gallery must not inherit someone else's photos.
 export async function hasStoredFiles(slug: string): Promise<boolean> {
   const client = getR2Client();
@@ -223,7 +223,7 @@ export async function getZipStatus(slug: string): Promise<ZipStatus> {
 }
 
 // Streams every original into one zip and uploads it in parts — nothing is
-// held whole in memory. Same output as `gallery:zip`.
+// held whole in memory.
 export async function buildGalleryZip(slug: string): Promise<"built" | "up-to-date" | "empty"> {
   const { files, zips, zipKey } = await zipState(slug);
   if (files.length === 0) return "empty";

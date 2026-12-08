@@ -59,7 +59,8 @@ export default function GallerySettings({
     setStatus("saving");
     setError("");
     // Only what changed — re-sending an untouched expiry would rewrite a
-    // CLI-set one (stored at midnight UTC) to the end of the prior day.
+    // one set by the old command-line tool (stored at midnight UTC) to the
+    // end of the prior day.
     const changes: Record<string, unknown> = {};
     if (form.title !== saved.title) changes.title = form.title;
     if (form.clientName !== saved.clientName) changes.clientName = form.clientName;

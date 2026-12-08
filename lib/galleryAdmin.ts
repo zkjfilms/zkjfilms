@@ -1,8 +1,9 @@
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isUuid, oneRel } from "@/lib/relations";
-// Looser than SLUG_PATTERN (used for new galleries) so galleries made
-// with the CLI's /^[a-z0-9-]+$/ rule stay manageable.
+// Looser than SLUG_PATTERN (used for new galleries) so older galleries,
+// made with the retired command-line tool's /^[a-z0-9-]+$/ rule, stay
+// manageable.
 const EXISTING_SLUG_PATTERN = /^[a-z0-9-]{1,100}$/;
 
 export type GalleryRow = {

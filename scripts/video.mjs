@@ -1,6 +1,5 @@
 // Manage showcase videos — create, upload, list, reorder, delete —
-// without touching SQL. Mirrors scripts/gallery.mjs's conventions but for
-// the `videos` table and the public R2 bucket ("zkjfilms-public", the
+// without touching SQL. Uses the `videos` table and the public R2 bucket ("zkjfilms-public", the
 // same one scripts/uploadImage.mjs uses) rather than the private
 // client-gallery bucket.
 //
@@ -48,7 +47,7 @@ function getPublicR2Client() {
 const SLUG_PATTERN = /^[a-z0-9-]+$/;
 
 // Kept in sync with CONTENT_TYPES/UPLOAD_CONTENT_TYPES in
-// uploadImage.mjs/gallery.mjs by hand — same reasoning as those files'
+// uploadImage.mjs by hand — same reasoning as those files'
 // own comments (this script isn't compiled, so it can't import a shared
 // TS constant).
 const POSTER_CONTENT_TYPES = {
