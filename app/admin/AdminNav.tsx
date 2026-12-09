@@ -24,7 +24,15 @@ const GROUPS: { label: string; href: string; links: { href: string; label: strin
       { href: "/admin/leads", label: "Leads" },
     ],
   },
-  { label: "Galleries", href: "/admin/galleries", links: [] },
+  {
+    label: "Galleries",
+    href: "/admin/galleries",
+    links: [
+      { href: "/admin/galleries", label: "Client galleries" },
+      { href: "/admin/library", label: "Library" },
+      { href: "/admin/site-photos", label: "Site photos" },
+    ],
+  },
   {
     label: "Paperwork",
     href: "/admin/contracts",
@@ -50,6 +58,8 @@ const SECTION_LABELS: Record<string, string> = {
   clients: "Clients",
   leads: "Leads",
   galleries: "Galleries",
+  library: "Library",
+  "site-photos": "Site photos",
   contracts: "Contracts",
   invoices: "Invoices",
   templates: "Templates",
