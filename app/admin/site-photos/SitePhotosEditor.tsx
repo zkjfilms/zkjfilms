@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { adminApi } from "@/lib/browserUpload";
 import type { MediaAsset } from "@/lib/mediaLibrary";
 import { slotsByPage } from "@/lib/siteSlots";
+import FixedSlotEditor from "./FixedSlotEditor";
 import GridSlotEditor from "./GridSlotEditor";
 
 export type SlotState = { slot: string; assetIds: string[]; focalX: number; focalY: number; mobileAssetId: string | null };
@@ -64,7 +65,15 @@ export default function SitePhotosEditor({
                   assets={assets}
                   onAssetSaved={onAssetSaved}
                 />
-              ) : null,
+              ) : (
+                <FixedSlotEditor
+                  key={`${slot.key}:${initialSlots[slot.key]?.assetIds[0] ?? ""}:${initialSlots[slot.key]?.mobileAssetId ?? ""}:${initialSlots[slot.key]?.focalX ?? ""}:${initialSlots[slot.key]?.focalY ?? ""}`}
+                  slot={slot}
+                  initial={initialSlots[slot.key]}
+                  assets={assets}
+                  onAssetSaved={onAssetSaved}
+                />
+              ),
             )}
           </div>
         </section>
