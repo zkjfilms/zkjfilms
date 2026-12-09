@@ -5,10 +5,11 @@ import FaqAccordion from "@/components/FaqAccordion";
 import { FAQ_ITEMS, type FaqItem } from "@/lib/faq";
 import { SERVICES, type Service } from "@/lib/services";
 import { OUTLINE_BUTTON } from "@/components/buttonStyles";
+import type { MasonryPhoto } from "@/lib/sitePhotoTypes";
 
 const BOOK_BUTTON_CLASS = `inline-block ${OUTLINE_BUTTON}`;
 
-export default function ServiceLandingPage({ service }: { service: Service }) {
+export default function ServiceLandingPage({ service, photos }: { service: Service; photos: MasonryPhoto[] }) {
   const faqItems = service.faqIds
     .map((id) => FAQ_ITEMS.find((item) => item.id === id))
     .filter((item): item is FaqItem => item !== undefined);
@@ -63,9 +64,7 @@ export default function ServiceLandingPage({ service }: { service: Service }) {
         </div>
       </div>
 
-      {service.masonryPhotos?.length ? (
-        <MasonryGallery photos={service.masonryPhotos} />
-      ) : null}
+      {photos.length > 0 ? <MasonryGallery photos={photos} /> : null}
 
       {faqItems.length > 0 && (
         <section className="mx-auto w-full max-w-2xl px-6 sm:px-10">

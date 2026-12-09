@@ -1,7 +1,6 @@
 import { LATE_NIGHT_LISTENING_URL, ogImageFromOriginal, type OgImage } from "@/lib/seo";
 import { publicImageUrl } from "@/lib/media";
-import type { MasonryPhoto } from "@/lib/masonryPhotos";
-import { HEADSHOTS_MASONRY_PHOTOS, CREATIVE_PORTRAITS_MASONRY_PHOTOS, BOUDOIR_MASONRY_PHOTOS, MUSIC_MASONRY_PHOTOS } from "@/lib/masonryPhotos";
+import type { GridSlotKey } from "@/lib/siteSlots";
 
 export type Service = {
   slug: string;
@@ -23,7 +22,7 @@ export type Service = {
   // mobile/<hero key> in the public bucket.
   mobileHeroImageUrl?: string;
   heroImageAlt: string;
-  masonryPhotos?: MasonryPhoto[];
+  gridSlot: GridSlotKey;
   faqIds: string[];
   relatedLink?: { label: string; href: string };
 };
@@ -41,7 +40,7 @@ export const HEADSHOTS_SERVICE: Service = {
   heroImagePosition: "center 10%",
   heroImageAlt:
     "Black-and-white portrait of a man with dark tousled hair, faint forehead crease, and light stubble, dramatic side lighting on the left half of his face fading to black on the right, wearing a dark crewneck top against a pure black background.",
-  masonryPhotos: HEADSHOTS_MASONRY_PHOTOS,
+  gridSlot: "grid:headshots",
   faqIds: ["what-to-wear", "session-length"],
 };
 
@@ -57,7 +56,7 @@ export const CREATIVE_PORTRAITS_SERVICE: Service = {
   mobileHeroImageUrl: publicImageUrl("mobile/creative-portraits/KwaniHero.jpg"),
   heroImageAlt:
     "Low-angle silhouette of a woman in a black slip dress, head tilted back and one fist raised above her hair, against a pale hazy sky in this Columbia, Missouri portrait.",
-  masonryPhotos: CREATIVE_PORTRAITS_MASONRY_PHOTOS,
+  gridSlot: "grid:creative-portraits",
   faqIds: ["what-to-wear", "session-what-happens"],
 };
 
@@ -72,7 +71,7 @@ export const BOUDOIR_SERVICE: Service = {
   mobileHeroImageUrl: publicImageUrl("mobile/boudoir/AnonBanner.jpg"),
   heroImageAlt:
     "Fine art boudoir portrait of a woman on hands and knees across a red studio floor in black lingerie and stockings, head bowed, in soft warm light.",
-  masonryPhotos: BOUDOIR_MASONRY_PHOTOS,
+  gridSlot: "grid:boudoir",
   faqIds: ["privacy-boudoir", "sign-anything"],
 };
 
@@ -88,7 +87,7 @@ export const MUSIC_SERVICE: Service = {
   mobileHeroImageUrl: publicImageUrl("mobile/music/ZJ7_2203.jpg"),
   heroImageAlt:
     "Long-haired, bearded man in a fedora hat plays pedal steel guitar with a mallet, blue-lit from below against a dark red wall strung with colorful fairy lights.",
-  masonryPhotos: MUSIC_MASONRY_PHOTOS,
+  gridSlot: "grid:music",
   faqIds: ["session-length", "music-venue-access", "music-usage-rights"],
   relatedLink: {
     label: "See it in action → Late Night Listening",
