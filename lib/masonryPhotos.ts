@@ -3,13 +3,8 @@
 // own width/height — no block/crop concept needed.
 import { publicImageUrl } from "@/lib/media";
 
-export type MasonryPhoto = {
-  key: string;
-  width: number;
-  height: number;
-  alt: string;
-  src: string;
-};
+import type { MasonryPhoto } from "@/lib/sitePhotoTypes";
+export type { MasonryPhoto };
 
 // Pasting a real photo entry from `npm run image:upload`'s printed snippet
 // (which uses `src: publicImageUrl("...")`) requires adding

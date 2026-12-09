@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import type { MasonryPhoto } from "@/lib/masonryPhotos";
+import type { MasonryPhoto } from "@/lib/sitePhotoTypes";
 
 // Keep in sync with Tailwind's default `sm`/`lg` breakpoints — this used to
 // be a `columns-1 sm:columns-2 lg:columns-3` CSS multi-column layout, but
