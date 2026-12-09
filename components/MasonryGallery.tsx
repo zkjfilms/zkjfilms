@@ -30,8 +30,8 @@ function useColumnCount() {
 }
 
 // Greedy "shortest column first" placement: walk the photos in whatever
-// order the caller gives them (masonryPhotos.ts arrays are hand-shuffled
-// for visual variety, not upload order) and drop each one into whichever
+// order the caller gives them (the order is set in Admin → Site photos,
+// shuffled for visual variety rather than upload order) and drop each one into whichever
 // column currently has the least content, using aspect ratio as a stand-in
 // for rendered height since every column is the same width. This is the
 // rule for keeping masonry galleries random-looking AND evenly balanced:

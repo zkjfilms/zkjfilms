@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BOUDOIR_MASONRY_PHOTOS, CREATIVE_PORTRAITS_MASONRY_PHOTOS, HEADSHOTS_MASONRY_PHOTOS, MUSIC_MASONRY_PHOTOS,
-} from "@/lib/masonryPhotos";
+} from "@/lib/sitePhotosSeed";
 import { SEED_FIXED } from "@/lib/sitePhotosSeed";
 
 const galleries = {

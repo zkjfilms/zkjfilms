@@ -12,7 +12,6 @@
     "r2:cors:show": "node --env-file=.env.local scripts/r2-cors.mjs show",
     "r2:cors:apply": "node --env-file=.env.local scripts/r2-cors.mjs apply",
     "scheduling:sweep-pending": "node --env-file=.env.local scripts/scheduling.mjs sweep-pending",
-    "image:upload": "node --env-file=.env.local scripts/uploadImage.mjs",
     "video:list": "node --env-file=.env.local scripts/video.mjs list",
     "video:create": "node --env-file=.env.local scripts/video.mjs create",
     "video:upload": "node --env-file=.env.local scripts/video.mjs upload",
@@ -39,7 +38,6 @@
     "stripe": "^22.4.0"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^0.120.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
