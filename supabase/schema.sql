@@ -932,3 +932,70 @@ notify pgrst, 'reload schema';
 alter table appointment_types add column if not exists description text;
 
 notify pgrst, 'reload schema';
+
+-- Media library + site photos (spec: docs/superpowers/specs/2026-12-09-media-library-design.md).
+-- Safe to re-run: if-not-exists / create-or-replace throughout, nothing dropped.
+
+create table if not exists media_assets (
+  id uuid primary key default gen_random_uuid(),
+  key text not null unique,
+  width int not null,
+  height int not null,
+  alt text not null default '',
+  category text not null
+    check (category in ('headshots', 'creative_portraits', 'boudoir', 'music', 'general')),
+  tags text[] not null default '{}',
+  source_gallery_id uuid references galleries(id) on delete set null,
+  source_booking_id uuid references bookings(id) on delete set null,
+  source_filename text,
+  source_client_name text,
+  release_override_at timestamptz,
+  release_override_name text,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists media_assets_source_unique_idx
+  on media_assets (source_gallery_id, source_filename)
+  where source_gallery_id is not null;
+create index if not exists media_assets_category_idx on media_assets (category);
+
+alter table media_assets enable row level security;
+
+create table if not exists media_placements (
+  id uuid primary key default gen_random_uuid(),
+  slot text not null,
+  asset_id uuid not null references media_assets(id) on delete restrict,
+  position int not null default 0,
+  focal_x smallint not null default 50 check (focal_x between 0 and 100),
+  focal_y smallint not null default 50 check (focal_y between 0 and 100),
+  mobile_asset_id uuid references media_assets(id) on delete restrict,
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists media_placements_slot_asset_idx
+  on media_placements (slot, asset_id);
+create index if not exists media_placements_slot_position_idx
+  on media_placements (slot, position);
+create index if not exists media_placements_asset_idx on media_placements (asset_id);
+create index if not exists media_placements_mobile_asset_idx
+  on media_placements (mobile_asset_id) where mobile_asset_id is not null;
+
+alter table media_placements enable row level security;
+
+-- Replaces a grid slot's whole order in one transaction (last save wins,
+-- never an interleaved mix). Position = index in p_asset_ids.
+create or replace function set_grid_order(p_slot text, p_asset_ids uuid[])
+returns void
+language plpgsql
+as $$
+begin
+  delete from media_placements where slot = p_slot;
+  insert into media_placements (slot, asset_id, position)
+  select p_slot, a.id, a.ord - 1
+  from unnest(p_asset_ids) with ordinality as a(id, ord);
+end;
+$$;
+
+-- Same reasoning as reschedule_booking's revoke: Postgres grants EXECUTE to
+-- PUBLIC by default; only the service role (server-side) should call this.
+revoke execute on function set_grid_order(text, uuid[]) from public, anon, authenticated;
