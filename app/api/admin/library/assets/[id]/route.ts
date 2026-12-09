@@ -1,7 +1,8 @@
+import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { serverError } from "@/lib/galleryAdmin";
-import { deleteLibraryAsset, updateLibraryAsset } from "@/lib/mediaAssets";
+import { deleteLibraryAsset, pathsUsingAssets, slotsUsingAssets, updateLibraryAsset } from "@/lib/mediaAssets";
 import { isMediaCategory, type MediaCategory } from "@/lib/mediaLibrary";
 import { isUuid } from "@/lib/relations";
 
@@ -33,8 +34,16 @@ export async function PATCH(request: Request, { params }: Params) {
     patch.tags = b.tags;
   }
   try {
-    const asset = await updateLibraryAsset(getSupabaseClient(), id, patch);
+    const supabase = getSupabaseClient();
+    if (patch.alt !== undefined && patch.alt.trim() === "" && (await slotsUsingAssets(supabase, [id])).length > 0) {
+      return Response.json(
+        { error: "This photo is on the site — keep alt text, or remove it from the site first." },
+        { status: 400 },
+      );
+    }
+    const asset = await updateLibraryAsset(supabase, id, patch);
     if (!asset) return Response.json({ error: "Not found." }, { status: 404 });
+    for (const path of await pathsUsingAssets(supabase, [id])) revalidatePath(path);
     return Response.json({ asset });
   } catch (err) {
     return serverError("Library update failed", err);

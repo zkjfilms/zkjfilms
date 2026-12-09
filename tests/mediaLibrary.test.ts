@@ -72,4 +72,9 @@ describe("checkLibraryUpload", () => {
     expect(checkLibraryUpload("a.jpg", 96 * 1024 * 1024 + 1).ok).toBe(false);
     expect(checkLibraryUpload("../a.jpg", 10).ok).toBe(false);
   });
+  it("rejects filenames containing ..", () => {
+    const r = checkLibraryUpload("my..photo.jpg", 10);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/\.\./);
+  });
 });

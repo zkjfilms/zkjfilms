@@ -1,7 +1,8 @@
+import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { serverError } from "@/lib/galleryAdmin";
-import { bulkEditAssets } from "@/lib/mediaAssets";
+import { bulkEditAssets, pathsUsingAssets } from "@/lib/mediaAssets";
 import { isMediaCategory, type MediaCategory } from "@/lib/mediaLibrary";
 import { isUuid } from "@/lib/relations";
 
@@ -28,7 +29,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid request." }, { status: 400 });
   }
   try {
-    const updated = await bulkEditAssets(getSupabaseClient(), ids, { category, addTags, removeTags });
+    const supabase = getSupabaseClient();
+    const updated = await bulkEditAssets(supabase, ids, { category, addTags, removeTags });
+    for (const path of await pathsUsingAssets(supabase, ids)) revalidatePath(path);
     return Response.json({ updated });
   } catch (err) {
     return serverError("Library bulk edit failed", err);

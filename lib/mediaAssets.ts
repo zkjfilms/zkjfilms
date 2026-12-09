@@ -76,6 +76,24 @@ export async function listLibrary(
   return { assets: (assets.data ?? []) as MediaAsset[], usage: usageByAsset(placements.data ?? []) };
 }
 
+// Slot keys that use any of these assets (desktop or phone image).
+export async function slotsUsingAssets(supabase: SupabaseClient, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const list = ids.join(",");
+  const { data, error } = await supabase
+    .from("media_placements")
+    .select("slot")
+    .or(`asset_id.in.(${list}),mobile_asset_id.in.(${list})`);
+  if (error) throw error;
+  return [...new Set((data ?? []).map((r: { slot: string }) => r.slot))];
+}
+
+// Public paths to revalidate after editing these assets (deduped).
+export async function pathsUsingAssets(supabase: SupabaseClient, ids: string[]): Promise<string[]> {
+  const slots = await slotsUsingAssets(supabase, ids);
+  return [...new Set(slots.flatMap((s) => getSlot(s)?.paths ?? []))];
+}
+
 export async function updateLibraryAsset(
   supabase: SupabaseClient,
   id: string,

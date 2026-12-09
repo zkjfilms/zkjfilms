@@ -97,6 +97,7 @@ export function checkLibraryUpload(
   filename: string,
   size: number,
 ): { ok: true; contentType: string } | { ok: false; reason: string } {
+  if (filename.includes("..")) return { ok: false, reason: "File names can't contain \"..\" — rename the file and try again." };
   const check = checkUpload(filename, size);
   if (!check.ok) return check;
   if (!PREVIEWABLE_EXTENSIONS.has(extensionOf(filename))) {

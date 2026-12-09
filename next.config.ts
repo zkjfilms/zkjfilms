@@ -71,8 +71,8 @@ const nextConfig: NextConfig = {
     qualities: [75, 90],
     // Vercel bills Image Optimization per cache MISS/STALE transformation,
     // not per source image. These photos are published once per shoot and
-    // never edited in place (uploadImage.mjs backs up + overwrites the R2
-    // object only on an intentional re-upload), so there's no freshness
+    // never edited in place (new photos go in through Admin → Library as new
+    // keys), so there's no freshness
     // need for the default short TTL — a long one just stops Vercel from
     // silently re-transforming the same image over and over.
     minimumCacheTTL: 2678400, // 31 days

@@ -14,7 +14,6 @@ export default function SitePhotosEditor({
   assets: assetsProp, initialSlots, emptySlots,
 }: {
   assets: MediaAsset[];
-  usage: Record<string, string[]>;
   initialSlots: Record<string, SlotState>;
   emptySlots: string[];
 }) {
@@ -44,7 +43,7 @@ export default function SitePhotosEditor({
       {emptySlots.length > 0 && (
         <div className="border border-accent p-5 text-sm">
           <p className="text-foreground">{emptySlots.length} spots have no photos yet.</p>
-          <p className="mt-1 text-muted">Import fills empty spots with the photos the site used before the library. It never changes spots you&rsquo;ve already set.</p>
+          <p className="mt-1 text-muted">Fills any empty spot with the photo it had before the library existed. Spots that already have photos aren&rsquo;t touched.</p>
           <button type="button" disabled={importing} onClick={runImport}
             className="mt-3 border border-foreground px-5 py-2 text-xs uppercase tracking-[0.2em] hover:bg-foreground hover:text-background disabled:opacity-50">
             {importing ? "Importing…" : "Import current site photos"}

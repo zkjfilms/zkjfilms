@@ -1,7 +1,7 @@
 // Manage showcase videos — create, upload, list, reorder, delete —
-// without touching SQL. Uses the `videos` table and the public R2 bucket ("zkjfilms-public", the
-// same one scripts/uploadImage.mjs uses) rather than the private
-// client-gallery bucket.
+// without touching SQL. Uses the `videos` table and the public R2 bucket ("zkjfilms-public")
+// rather than the private client-gallery bucket. Photos are managed
+// separately in Admin → Library.
 //
 // Usage (via npm scripts — these already load .env.local):
 //   npm run video:list
@@ -46,10 +46,8 @@ function getPublicR2Client() {
 
 const SLUG_PATTERN = /^[a-z0-9-]+$/;
 
-// Kept in sync with CONTENT_TYPES/UPLOAD_CONTENT_TYPES in
-// uploadImage.mjs by hand — same reasoning as those files'
-// own comments (this script isn't compiled, so it can't import a shared
-// TS constant).
+// Kept in sync with the content types in lib/galleryUploads.ts by hand
+// (this script isn't compiled, so it can't import a shared TS constant).
 const POSTER_CONTENT_TYPES = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
