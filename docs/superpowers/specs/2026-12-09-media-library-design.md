@@ -107,7 +107,7 @@ There's one pipeline for both direct uploads and promotion:
 1. Read the source's bytes.
 2. Process with `sharp`:
    - `.rotate()` to apply the camera's rotation;
-   - resize so the longest side is 2560px, never enlarging;
+   - resize so the longest side is 4096px, never enlarging. The full-bleed home heroes need a 3840px-wide source to stay sharp on large retina screens, so 2560 would be too small;
    - `.jpeg({ quality: 85, mozjpeg: true })`;
    - `.withIccProfile('srgb')`. sharp drops all other file data by default, so this keeps only the color profile. That removes the GPS location, camera serial number and similar fields.
 3. Upload the result to the public bucket as `library/<crypto.randomUUID()>.jpg` with `Cache-Control: public, max-age=31536000, immutable`.
@@ -120,6 +120,7 @@ The processing settings are exported as constants so tests can check them.
 ### Direct upload (Admin → Library)
 
 - **Reuse the uploader.** The direct-upload flow uses the same pattern as `GalleryUploader.tsx` and `lib/galleryStorage.ts`: single PUTs to a signed URL, or multipart for large files. Factor the shared client logic out of the gallery uploader rather than duplicating it.
+- **Size limit.** Library uploads are photos only (JPG, PNG, WebP or AVIF), up to 96 MB, sent as a single PUT. Multipart isn't needed at that size.
 - **Holding area.** Originals go to the private bucket under `library-incoming/<uuid>/<filename>`. After the upload, a server action processes the file into the library and then deletes the incoming object.
 - **Cleanup rule.** The owner adds an R2 lifecycle rule that deletes `library-incoming/` objects after 1 day. It's documented in the README. Its job is to clean up abandoned uploads.
 - **Category before upload.** The upload form asks for a category first; it applies to the whole batch. Alt text is filled in afterwards.
@@ -258,7 +259,7 @@ Vitest unit tests in `tests/`:
 - **Typed-name match:** ignores capitalization and extra spaces, and rejects partial matches.
 - **Processing:**
   - a made-up test image containing GPS data comes out with no GPS data;
-  - the longest side is at most 2560;
+  - the longest side is at most 4096;
   - small images are never enlarged;
   - the camera rotation is applied.
 - **Migration parity:** each grid's output matches the current arrays in order, count and alt text.
@@ -273,4 +274,5 @@ Vitest unit tests in `tests/`:
 
 1. Run the new SQL: both tables, their indexes, and `set_grid_order`. Claude copies it to the clipboard.
 2. Add an R2 lifecycle rule on the private bucket that deletes `library-incoming/` objects after 1 day.
-3. After Phase 1 deploys, click "Import current site photos" in Admin → Site photos. Click it again after Phase 3 to fill the fixed spots. It's safe to run more than once.
+3. Add `R2_PUBLIC_ACCESS_KEY_ID`, `R2_PUBLIC_SECRET_ACCESS_KEY` and `R2_PUBLIC_BUCKET_NAME` to the Vercel project's env vars. Until now only local scripts used them; the server now writes to the public bucket.
+4. The plan is built and merged as one piece. Before deploying to production, run `npm run dev` locally (it uses the same database) and click "Import current site photos" in Admin → Site photos. That fills every grid and fixed spot, so production never shows empty spots. It's safe to run more than once.
