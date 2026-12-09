@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capitalizeName } from "@/lib/names";
+import { capitalizeName, namesMatch } from "@/lib/names";
 
 describe("capitalizeName", () => {
   it("capitalizes the first letter of each word", () => {
@@ -21,5 +21,16 @@ describe("capitalizeName", () => {
   });
   it("leaves an empty name empty", () => {
     expect(capitalizeName("   ")).toBe("");
+  });
+});
+
+describe("namesMatch", () => {
+  it("ignores case and extra spaces", () => {
+    expect(namesMatch("  jane   DOE ", "Jane Doe")).toBe(true);
+  });
+  it("rejects partial or empty matches", () => {
+    expect(namesMatch("Jane", "Jane Doe")).toBe(false);
+    expect(namesMatch("", "")).toBe(false);
+    expect(namesMatch("   ", "Jane Doe")).toBe(false);
   });
 });
