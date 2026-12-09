@@ -1,6 +1,5 @@
 import { ROUTES, type RouteKey } from "@/content/pages";
 import { BUSINESS, DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL, SOCIALS } from "@/lib/seo";
-import { publicImageUrl } from "@/lib/media";
 import { PODCAST_LINKS } from "@/lib/podcastLinks";
 import type { PodcastShow } from "@/lib/podcast";
 
@@ -65,7 +64,7 @@ export function serviceJsonLd(s: {
   };
 }
 
-export function personJsonLd(): object {
+export function personJsonLd(image?: string): object {
   return {
     "@context": CTX,
     "@type": "Person",
@@ -73,7 +72,7 @@ export function personJsonLd(): object {
     name: SITE_NAME,
     jobTitle: "Photographer",
     url: `${SITE_URL}/about`,
-    image: publicImageUrl("zach-medium.jpg"),
+    ...(image ? { image } : {}),
     worksFor: { "@id": BUSINESS_ID },
     sameAs: Object.values(SOCIALS),
     address: { "@type": "PostalAddress", addressLocality: BUSINESS.address.addressLocality, addressRegion: BUSINESS.address.addressRegion, addressCountry: BUSINESS.address.addressCountry },

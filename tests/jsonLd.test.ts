@@ -27,6 +27,8 @@ describe("jsonLd", () => {
     expect(withPrice.offers).toMatchObject({ "@type": "Offer", price: "150.00", priceCurrency: "USD" });
   });
   it("person works for the business", () => {
+    expect(personJsonLd("https://x/y.jpg")).toMatchObject({ image: "https://x/y.jpg" });
+    expect(personJsonLd()).not.toHaveProperty("image");
     expect(personJsonLd()).toMatchObject({ "@type": "Person", name: "Zach K. Johnson", worksFor: { "@id": BUSINESS_ID } });
   });
   it("faq maps questions to answers", () => {

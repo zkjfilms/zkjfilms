@@ -5,11 +5,11 @@ import FaqAccordion from "@/components/FaqAccordion";
 import { FAQ_ITEMS, type FaqItem } from "@/lib/faq";
 import { SERVICES, type Service } from "@/lib/services";
 import { OUTLINE_BUTTON } from "@/components/buttonStyles";
-import type { MasonryPhoto } from "@/lib/sitePhotoTypes";
+import type { FixedPhoto, MasonryPhoto } from "@/lib/sitePhotoTypes";
 
 const BOOK_BUTTON_CLASS = `inline-block ${OUTLINE_BUTTON}`;
 
-export default function ServiceLandingPage({ service, photos }: { service: Service; photos: MasonryPhoto[] }) {
+export default function ServiceLandingPage({ service, photos, banner }: { service: Service; photos: MasonryPhoto[]; banner: FixedPhoto | null }) {
   const faqItems = service.faqIds
     .map((id) => FAQ_ITEMS.find((item) => item.id === id))
     .filter((item): item is FaqItem => item !== undefined);
@@ -23,14 +23,16 @@ export default function ServiceLandingPage({ service, photos }: { service: Servi
   return (
     <div className="flex flex-col">
       <section className="relative -mt-20 flex min-h-[70vh] items-end overflow-hidden">
-        <HeroImage
-          src={service.heroImageUrl}
-          mobileSrc={service.mobileHeroImageUrl}
-          alt={service.heroImageAlt}
-          eager
-          quality={90}
-          objectPosition={service.heroImagePosition}
-        />
+        {banner && (
+          <HeroImage
+            src={banner.src}
+            mobileSrc={banner.mobile?.src}
+            alt={banner.alt}
+            eager
+            quality={90}
+            objectPosition={banner.mobile ? undefined : banner.objectPosition}
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/5 to-black/5" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-transparent" />
         <div className="relative z-10 mx-auto w-full max-w-4xl px-6 pb-16 sm:px-10 lg:pl-16">

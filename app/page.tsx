@@ -8,7 +8,7 @@ import { businessJsonLd } from "@/lib/jsonLd";
 import { getOpeningHours } from "@/lib/studioHours";
 import { startingPriceCents } from "@/lib/pricing";
 import { publicImageUrl } from "@/lib/media";
-import { BOUDOIR_MASONRY_PHOTOS } from "@/lib/masonryPhotos";
+import { cardImage, getFixed } from "@/lib/sitePhotos";
 import { fetchActiveAppointmentTypes, type AppointmentTypeRow } from "@/lib/availabilityQuery";
 import { formatPrice, formatPriceRange } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -41,10 +41,6 @@ const sections = [
 
 // "From $X" for the cheapest active, paid appointment type whose name passes
 // `match` — null when none does (e.g. a service with no bookable type yet).
-// Alt text comes from the gallery entry for this photo so the two can't drift.
-const BOUDOIR_CARD_KEY = "boudoir/gallery/TRA_2587-Edit.jpg";
-const BOUDOIR_CARD_ALT =
-  BOUDOIR_MASONRY_PHOTOS.find((p) => p.key === BOUDOIR_CARD_KEY)?.alt ?? "";
 
 function startingPrice(
   types: AppointmentTypeRow[],
@@ -70,6 +66,11 @@ export default async function Home() {
 
   const openingHours = await getOpeningHours();
 
+  const [heroPhoto, secondPhoto, boudoirCard, headshotsBanner, creativeBanner, musicBanner] = await Promise.all([
+    getFixed("hero:home"), getFixed("hero:home-second"), getFixed("card:home-boudoir"),
+    getFixed("banner:headshots"), getFixed("banner:creative-portraits"), getFixed("banner:music"),
+  ]);
+
   // The Films card borrows the first film's poster (same ordering as /films);
   // until a film exists it's a "coming soon" text panel instead.
   const { data: firstFilm } = await getSupabaseClient()
@@ -81,27 +82,21 @@ export default async function Home() {
     .maybeSingle();
 
   // Each service card links to its page and shows a live starting price
-  // matched by the service's own appointment type name, with the service's
-  // subject-framed 2:3 hero crop unless a card-specific image is given.
-  const serviceCard = (service: Service, image?: ServiceCard["image"]): ServiceCard => ({
+  // matched by the service's own appointment type name, with the image given.
+  const serviceCard = (service: Service, image: ServiceCard["image"]): ServiceCard => ({
     href: `/${service.slug}`,
     name: service.name,
     line: service.tagline,
     price: startingPrice(appointmentTypes, (name) => name === service.appointmentTypeName),
-    image: image ?? { src: service.mobileHeroImageUrl ?? service.heroImageUrl, alt: service.heroImageAlt },
+    image,
   });
   const serviceCards: ServiceCard[] = [
-    serviceCard(CREATIVE_PORTRAITS_SERVICE),
-    serviceCard(HEADSHOTS_SERVICE),
+    serviceCard(CREATIVE_PORTRAITS_SERVICE, cardImage(creativeBanner)),
+    serviceCard(HEADSHOTS_SERVICE, cardImage(headshotsBanner)),
     // Zach's pick for the homepage — chosen over the boudoir hero, whose
-    // horizontal pose doesn't survive a 4:5 crop. Landscape source, so the
-    // crop is shifted toward her face.
-    serviceCard(BOUDOIR_SERVICE, {
-      src: publicImageUrl(BOUDOIR_CARD_KEY),
-      alt: BOUDOIR_CARD_ALT,
-      position: "58% center",
-    }),
-    serviceCard(MUSIC_SERVICE),
+    // horizontal pose doesn't survive a 4:5 crop.
+    serviceCard(BOUDOIR_SERVICE, cardImage(boudoirCard)),
+    serviceCard(MUSIC_SERVICE, cardImage(musicBanner)),
     {
       href: "/films",
       name: "Films",
@@ -133,13 +128,16 @@ export default async function Home() {
           3840w variant goes from ~0.4MB to ~1.4MB, and only high-DPR wide
           screens fetch that one (phones get the portrait crop).
         */}
-        <HeroImage
-          src={publicImageUrl("hero.jpg", "20260908151510070")}
-          mobileSrc={publicImageUrl("mobile/hero.jpg")}
-          alt="Woman with dark wavy hair and a nose ring smiling and looking off to the side, framed through out-of-focus green leaves and branches in warm forest light."
-          quality={90}
-          eager
-        />
+        {heroPhoto && (
+          <HeroImage
+            src={heroPhoto.src}
+            mobileSrc={heroPhoto.mobile?.src}
+            alt={heroPhoto.alt}
+            quality={90}
+            eager
+            objectPosition={heroPhoto.mobile ? undefined : heroPhoto.objectPosition}
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/5 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
         <div className="relative z-10 mx-auto w-full max-w-4xl px-6 pb-24 sm:px-10 lg:pl-16">
@@ -183,13 +181,15 @@ export default async function Home() {
         className="relative flex min-h-[85vh] scroll-mt-24 items-end overflow-hidden"
       >
         {/* Same reasoning as the hero image above — quality 90. */}
-        <HeroImage
-          src={publicImageUrl("second.jpg", "20260908175153144")}
-          mobileSrc={publicImageUrl("mobile/second.jpg")}
-          quality={90}
-          alt="Woman with long wavy dark hair tilted back, off-shoulder white blouse with puff sleeves, standing between two tree trunks with arms outstretched touching the bark, golden backlight filtering through leaves above."
-          objectPosition="center 15%"
-        />
+        {secondPhoto && (
+          <HeroImage
+            src={secondPhoto.src}
+            mobileSrc={secondPhoto.mobile?.src}
+            quality={90}
+            alt={secondPhoto.alt}
+            objectPosition={secondPhoto.mobile ? undefined : secondPhoto.objectPosition}
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-transparent" />
         <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-start gap-6 px-6 pb-20 sm:px-10">
           <h2 className="text-[11px] uppercase tracking-[0.3em] text-white/70">

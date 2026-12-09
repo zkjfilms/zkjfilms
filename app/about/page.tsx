@@ -1,37 +1,29 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ogImageFromOriginal, pageMetadata } from "@/lib/seo";
-import { publicImageUrl } from "@/lib/media";
+import { DEFAULT_OG_IMAGE, ogImageFromOriginal, pageMetadata } from "@/lib/seo";
+import { getFixed } from "@/lib/sitePhotos";
 import JsonLd from "@/components/JsonLd";
 import { breadcrumbJsonLd, personJsonLd } from "@/lib/jsonLd";
 import { OUTLINE_BUTTON } from "@/components/buttonStyles";
 
-export function generateMetadata(): Metadata {
-  return pageMetadata(
-    "about",
-    ogImageFromOriginal(
-      publicImageUrl("zach-medium.jpg"),
-      2009,
-      3016,
-      "Black-and-white portrait of Zach K. Johnson in profile",
-    ),
-  );
+export async function generateMetadata(): Promise<Metadata> {
+  const p = await getFixed("about:portrait");
+  return pageMetadata("about", p ? ogImageFromOriginal(p.src, p.width, p.height, p.alt) : DEFAULT_OG_IMAGE);
 }
 
-export default function AboutPage() {
+export const revalidate = 300;
+
+export default async function AboutPage() {
+  const portrait = await getFixed("about:portrait");
   return (
     <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-14 px-6 py-20 sm:px-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:items-start lg:gap-20">
-      <JsonLd data={[personJsonLd(), breadcrumbJsonLd("about")]} />
+      <JsonLd data={[personJsonLd(portrait?.src), breadcrumbJsonLd("about")]} />
       <div className="relative order-1 aspect-[2/3] w-full overflow-hidden lg:order-2">
-        <Image
-          src={publicImageUrl("zach-medium.jpg")}
-          alt="Black-and-white portrait of Zach K. Johnson in profile, hands clasped in front of him, lit in dramatic low-key shadow against a dark background"
-          fill
-          quality={90}
-          className="object-cover"
-          sizes="(min-width: 1024px) 460px, 100vw"
-        />
+        {portrait && (
+          <Image src={portrait.src} alt={portrait.alt} fill quality={90} className="object-cover"
+            style={{ objectPosition: portrait.objectPosition }} sizes="(min-width: 1024px) 460px, 100vw" />
+        )}
       </div>
 
       <div className="order-2 lg:order-1">

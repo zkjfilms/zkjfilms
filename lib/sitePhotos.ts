@@ -2,6 +2,7 @@
 // Errors are thrown, not swallowed: pages use ISR (revalidate = 300), and
 // a throw during background revalidation keeps the last good page instead
 // of caching an empty grid.
+import { cache } from "react";
 import { publicImageUrl } from "@/lib/media";
 import { focalToObjectPosition } from "@/lib/mediaLibrary";
 import type { FixedSlotKey, GridSlotKey } from "@/lib/siteSlots";
@@ -40,7 +41,7 @@ export function toFixedPhoto(row: FixedRow & { asset: AssetLite }): FixedPhoto {
   };
 }
 
-export async function getGrid(slot: GridSlotKey): Promise<MasonryPhoto[]> {
+export const getGrid = cache(async (slot: GridSlotKey): Promise<MasonryPhoto[]> => {
   const { data, error } = await getSupabaseClient()
     .from("media_placements")
     .select(`position, asset:media_assets!media_placements_asset_id_fkey(${ASSET})`)
@@ -48,9 +49,9 @@ export async function getGrid(slot: GridSlotKey): Promise<MasonryPhoto[]> {
     .order("position", { ascending: true });
   if (error) throw error;
   return toMasonryPhotos((data ?? []) as unknown as GridRow[]);
-}
+});
 
-export async function getFixed(slot: FixedSlotKey): Promise<FixedPhoto | null> {
+export const getFixed = cache(async (slot: FixedSlotKey): Promise<FixedPhoto | null> => {
   const { data, error } = await getSupabaseClient()
     .from("media_placements")
     .select(
@@ -67,4 +68,12 @@ export async function getFixed(slot: FixedSlotKey): Promise<FixedPhoto | null> {
     return null;
   }
   return toFixedPhoto(row as FixedRow & { asset: AssetLite });
+});
+
+// Home-page service cards are a 4:5 portrait crop: prefer the slot's phone
+// image (already portrait), otherwise the main image framed by its focal point.
+export function cardImage(photo: FixedPhoto | null): { src: string; alt: string; position?: string } | null {
+  if (!photo) return null;
+  if (photo.mobile) return { src: photo.mobile.src, alt: photo.mobile.alt };
+  return { src: photo.src, alt: photo.alt, position: photo.objectPosition };
 }

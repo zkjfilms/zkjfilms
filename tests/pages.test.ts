@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROUTES, type RouteKey } from "@/content/pages";
 import { buildPageMetadata, DEFAULT_OG_IMAGE, fullTitle, pageMetadata, SITE_URL } from "@/lib/seo";
-import { HEADSHOTS_SERVICE, serviceOgImage } from "@/lib/services";
+import { bannerOgImage } from "@/lib/services";
 
 const entries = Object.entries(ROUTES) as [RouteKey, (typeof ROUTES)[RouteKey]][];
 
@@ -54,10 +54,16 @@ describe("OG images", () => {
     expect((m.openGraph as { images: unknown[] }).images[0]).toEqual(DEFAULT_OG_IMAGE);
   });
   it("service pages use a resized optimizer URL with true dimensions", () => {
-    const img = serviceOgImage(HEADSHOTS_SERVICE);
+    const img = bannerOgImage({
+      key: "headshots/lucas.jpg", src: "https://img.example/headshots/lucas.jpg", alt: "alt", width: 6048, height: 4024,
+      focal: { x: 50, y: 50 }, objectPosition: "50% 50%", mobile: null,
+    });
     expect(img.url.startsWith(`${SITE_URL}/_next/image?url=`)).toBe(true);
     expect(img.url).toContain("w=1200");
     expect(img.width).toBe(1200);
     expect(img.height).toBe(798);
+  });
+  it("an empty banner falls back to the default brand image", () => {
+    expect(bannerOgImage(null)).toEqual(DEFAULT_OG_IMAGE);
   });
 });

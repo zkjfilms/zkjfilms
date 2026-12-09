@@ -26,7 +26,7 @@ export default function HeroImage({
   alt: string;
   quality?: number;
   eager?: boolean;
-  // Desktop framing only — the mobile crop is already framed on the subject.
+  // Framing for the main image; omitted when a separate phone crop is set.
   objectPosition?: string;
   className?: string;
 }) {

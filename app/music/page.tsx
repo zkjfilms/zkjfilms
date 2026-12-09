@@ -4,12 +4,12 @@ import ServiceLandingPage from "@/components/ServiceLandingPage";
 import JsonLd from "@/components/JsonLd";
 import { breadcrumbJsonLd, serviceJsonLd } from "@/lib/jsonLd";
 import { servicePrice } from "@/lib/servicePricing";
-import { getGrid } from "@/lib/sitePhotos";
+import { getFixed, getGrid } from "@/lib/sitePhotos";
 import { ROUTES } from "@/content/pages";
-import { MUSIC_SERVICE, serviceOgImage } from "@/lib/services";
+import { MUSIC_SERVICE, bannerOgImage } from "@/lib/services";
 
-export function generateMetadata(): Metadata {
-  return pageMetadata("music", serviceOgImage(MUSIC_SERVICE));
+export async function generateMetadata(): Promise<Metadata> {
+  return pageMetadata("music", bannerOgImage(await getFixed(MUSIC_SERVICE.bannerSlot)));
 }
 
 // Live "from" price for the Offer schema — same appointment_types data as
@@ -18,11 +18,13 @@ export const revalidate = 300;
 
 export default async function MusicPage() {
   const s = MUSIC_SERVICE;
-  const [price, photos] = await Promise.all([servicePrice(s.appointmentTypeName), getGrid(s.gridSlot)]);
+  const [price, photos, banner] = await Promise.all([
+    servicePrice(s.appointmentTypeName), getGrid(s.gridSlot), getFixed(s.bannerSlot),
+  ]);
   return (
     <>
-      <JsonLd data={[serviceJsonLd({ name: s.appointmentTypeName, description: s.description, path: ROUTES.music.path, image: serviceOgImage(s).url, startingPriceCents: price }), breadcrumbJsonLd("music")]} />
-      <ServiceLandingPage service={s} photos={photos} />
+      <JsonLd data={[serviceJsonLd({ name: s.appointmentTypeName, description: s.description, path: ROUTES.music.path, image: bannerOgImage(banner).url, startingPriceCents: price }), breadcrumbJsonLd("music")]} />
+      <ServiceLandingPage service={s} photos={photos} banner={banner} />
     </>
   );
 }
