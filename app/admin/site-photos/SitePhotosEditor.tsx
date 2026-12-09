@@ -10,7 +10,7 @@ import GridSlotEditor from "./GridSlotEditor";
 export type SlotState = { slot: string; assetIds: string[]; focalX: number; focalY: number; mobileAssetId: string | null };
 
 export default function SitePhotosEditor({
-  assets: initialAssets, initialSlots, emptySlots,
+  assets: assetsProp, initialSlots, emptySlots,
 }: {
   assets: MediaAsset[];
   usage: Record<string, string[]>;
@@ -18,10 +18,11 @@ export default function SitePhotosEditor({
   emptySlots: string[];
 }) {
   const router = useRouter();
-  const [assets, setAssets] = useState(initialAssets);
+  const [edited, setEdited] = useState<Record<string, MediaAsset>>({});
+  const assets = assetsProp.map((a) => edited[a.id] ?? a);
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState("");
-  const onAssetSaved = (a: MediaAsset) => setAssets((list) => list.map((x) => (x.id === a.id ? a : x)));
+  const onAssetSaved = (a: MediaAsset) => setEdited((e) => ({ ...e, [a.id]: a }));
 
   async function runImport() {
     setImporting(true);
@@ -57,7 +58,7 @@ export default function SitePhotosEditor({
             {slots.map((slot) =>
               slot.kind === "grid" ? (
                 <GridSlotEditor
-                  key={slot.key}
+                  key={`${slot.key}:${(initialSlots[slot.key]?.assetIds ?? []).join(",")}`}
                   slot={slot}
                   initialIds={initialSlots[slot.key]?.assetIds ?? []}
                   assets={assets}
