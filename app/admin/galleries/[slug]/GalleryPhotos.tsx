@@ -4,11 +4,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import type { ReleaseStatus } from "@/lib/releaseStatus";
+import PromotePanel from "./PromotePanel";
 
 export type AdminPhoto = {
   key: string;
   filename: string;
   thumbUrl: string;
+  previewUrl: string;
   isVideo: boolean;
   size: number;
   favorited: boolean;
@@ -22,10 +25,18 @@ export default function GalleryPhotos({
   slug,
   photos,
   hasZip,
+  galleryTitle,
+  clientName,
+  release,
+  promotedFilenames,
 }: {
   slug: string;
   photos: AdminPhoto[];
   hasZip: boolean;
+  galleryTitle: string;
+  clientName: string;
+  release: ReleaseStatus | null;
+  promotedFilenames: string[];
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -33,6 +44,7 @@ export default function GalleryPhotos({
   const [busy, setBusy] = useState<"remove" | "zip" | null>(null);
   const [message, setMessage] = useState("");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [promoting, setPromoting] = useState(false);
 
   const favoriteCount = photos.filter((p) => p.favorited).length;
   const shown = favoritesOnly ? photos.filter((p) => p.favorited) : photos;
@@ -145,6 +157,11 @@ export default function GalleryPhotos({
                     &#9829;
                   </span>
                 )}
+                {promotedFilenames.includes(photo.filename) && (
+                  <span className="absolute bottom-1 left-1 bg-background/90 px-1 text-xs text-accent">
+                    On site library
+                  </span>
+                )}
                 {isSelected && (
                   <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-xs text-white">
                     &#10003;
@@ -173,6 +190,20 @@ export default function GalleryPhotos({
             >
               Clear
             </button>
+            {(() => {
+              const photosSelected = photos.filter((p) => selected.has(p.filename) && !p.isVideo);
+              return (
+                <button
+                  type="button"
+                  disabled={photosSelected.length === 0}
+                  onClick={() => setPromoting(true)}
+                  title={photosSelected.length === 0 ? "Videos can’t go in the site library" : undefined}
+                  className="border border-foreground px-4 py-2 text-xs uppercase tracking-[0.15em] text-foreground hover:bg-foreground hover:text-background disabled:opacity-50"
+                >
+                  Use on site ({photosSelected.length})
+                </button>
+              );
+            })()}
             {confirming ? (
               <>
                 <span className="text-xs text-foreground">Permanently remove {selected.size}?</span>
@@ -206,6 +237,19 @@ export default function GalleryPhotos({
       )}
 
       {message && <p className="mt-4 text-sm text-muted">{message}</p>}
+
+      {promoting && (
+        <PromotePanel
+          slug={slug}
+          galleryTitle={galleryTitle}
+          clientName={clientName}
+          release={release}
+          photos={photos.filter((p) => selected.has(p.filename) && !p.isVideo)}
+          promoted={new Set(promotedFilenames)}
+          onClose={() => setPromoting(false)}
+          onDone={() => router.refresh()}
+        />
+      )}
     </section>
   );
 }

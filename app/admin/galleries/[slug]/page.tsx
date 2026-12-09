@@ -10,6 +10,7 @@ import { fetchBookingOptions, type BookingOption } from "@/lib/galleryAdmin";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
 import { getConfirmedBookingClients } from "@/lib/clientDirectory";
 import { requireAdmin } from "@/lib/adminAccess";
+import { getReleaseStatus, type ReleaseStatus } from "@/lib/releaseStatus";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
@@ -84,10 +85,24 @@ export default async function AdminGalleryDetailPage({
     key: m.key,
     filename: m.filename,
     thumbUrl: m.thumbUrl,
+    previewUrl: m.previewUrl,
     isVideo: m.isVideo,
     size: m.size,
     favorited: favoritedKeys.has(m.key),
   }));
+
+  let release: ReleaseStatus | null = null;
+  try {
+    release = await getReleaseStatus(supabase, gallery.booking_id);
+  } catch (err) {
+    console.error("Release status check failed:", err);
+  }
+  const { data: promotedRows, error: promotedError } = await supabase
+    .from("media_assets")
+    .select("source_filename")
+    .eq("source_gallery_id", gallery.id);
+  if (promotedError) console.error("Promoted photo lookup failed:", promotedError);
+  const promotedFilenames = (promotedRows ?? []).map((r) => r.source_filename as string);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-16 sm:px-10">
@@ -115,7 +130,15 @@ export default async function AdminGalleryDetailPage({
         {imagesError ? (
           <p className="text-muted">Photos couldn&rsquo;t be loaded from storage right now.</p>
         ) : (
-          <GalleryPhotos slug={slug} photos={photos} hasZip={fullZip !== null} />
+          <GalleryPhotos
+            slug={slug}
+            photos={photos}
+            hasZip={fullZip !== null}
+            galleryTitle={gallery.title}
+            clientName={gallery.client_name}
+            release={release}
+            promotedFilenames={promotedFilenames}
+          />
         )}
 
         <GallerySettings
