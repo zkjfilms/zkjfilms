@@ -80,7 +80,9 @@ export default function PromotePanel({
                 ? "This gallery isn’t linked to a booking, so there’s no model release on file."
                 : release === null
                   ? "Couldn’t check for a model release."
-                  : "No signed model release for this booking."}
+                  : release.partnerUnsigned
+                    ? "The client signed the model release, but their partner hasn’t signed their copy yet. Both signatures are needed."
+                    : "No signed model release for this booking."}
             </p>
             <label className="mt-2 block text-foreground">
               Type the client&rsquo;s name (<strong>{clientName}</strong>) to confirm you have permission:
