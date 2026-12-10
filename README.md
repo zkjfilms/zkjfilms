@@ -24,7 +24,7 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 Site photos are managed in the admin, not in code.
 
-- **Admin → Library:** upload photos (JPG, PNG, WebP or AVIF up to 96 MB, with location data removed), edit alt text, category and tags, and see where each photo is used.
+- **Admin → Library:** upload photos (JPG, PNG, WebP or AVIF up to 96 MB, with location data removed), edit alt text (or click **Suggest alt text** for a draft from Claude to review before saving), category and tags, and see where each photo is used.
 - **Admin → Galleries → [gallery] → select → Use on site:** copies photos into the library after a model-release check. Without a signed release, you type the client's name to confirm, and that override is recorded.
 - **Admin → Site photos:** edit the grids (drag, Shuffle, Add, Remove) and the fixed spots (Replace, focal point, optional phone image). Changes go live within seconds.
 
@@ -32,7 +32,7 @@ Owner setup, done once:
 
 1. The SQL in `supabase/schema.sql` under "Media library + site photos". Already run on 2026-12-09.
 2. An R2 lifecycle rule on the private bucket that deletes `library-incoming/` objects after 1 day.
-3. The Vercel env vars `R2_PUBLIC_ACCESS_KEY_ID`, `R2_PUBLIC_SECRET_ACCESS_KEY` and `R2_PUBLIC_BUCKET_NAME`.
+3. The Vercel env vars `R2_PUBLIC_ACCESS_KEY_ID`, `R2_PUBLIC_SECRET_ACCESS_KEY` and `R2_PUBLIC_BUCKET_NAME`. Add `ANTHROPIC_API_KEY` too, for Suggest alt text.
 4. Before deploying this to production, run `npm run dev` locally and click **Import current site photos** in Admin → Site photos. This fills every spot from the old hardcoded lists, so production never shows empty spots. It's safe to run more than once.
 
 Deleting a migrated photo (`hero.jpg`, `headshots/…`) removes it from the library but leaves the file in R2.

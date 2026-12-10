@@ -28,6 +28,21 @@ export default function AssetPanel({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+
+  // Fills the alt field with Claude's draft; nothing is saved until Save.
+  async function suggest() {
+    setSuggesting(true);
+    setMessage("");
+    try {
+      const { alt: draft } = await adminApi<{ alt: string }>(`/api/admin/library/assets/${asset.id}/suggest-alt`, {});
+      setAlt(draft);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Couldn't get a suggestion.");
+    } finally {
+      setSuggesting(false);
+    }
+  }
 
   async function save() {
     setBusy(true);
@@ -79,6 +94,13 @@ export default function AssetPanel({
         <textarea value={alt} onChange={(e) => setAlt(e.target.value)} rows={3} maxLength={400}
           className="mt-1 w-full border border-border bg-background p-2 text-sm" />
       </label>
+      <button type="button" disabled={busy || suggesting} onClick={suggest}
+        className="mt-1 text-xs uppercase tracking-[0.15em] text-accent underline disabled:opacity-50">
+        {suggesting ? "Suggesting…" : "Suggest alt text"}
+      </button>
+      {suggesting ? null : alt !== asset.alt && alt.trim() ? (
+        <p className="mt-1 text-xs text-muted">Review the suggestion, edit if needed, then Save.</p>
+      ) : null}
       <label className="mt-3 block text-sm text-foreground">
         Category
         <select value={category} onChange={(e) => setCategory(e.target.value as MediaCategory)}
