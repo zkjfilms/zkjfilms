@@ -1,8 +1,7 @@
-import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { serverError } from "@/lib/galleryAdmin";
-import { deleteLibraryAsset, pathsUsingAssets, slotsUsingAssets, updateLibraryAsset } from "@/lib/mediaAssets";
+import { deleteLibraryAsset, revalidateAssetPages, slotsUsingAssets, updateLibraryAsset } from "@/lib/mediaAssets";
 import { isMediaCategory, type MediaCategory } from "@/lib/mediaLibrary";
 import { isUuid } from "@/lib/relations";
 
@@ -43,7 +42,7 @@ export async function PATCH(request: Request, { params }: Params) {
     }
     const asset = await updateLibraryAsset(supabase, id, patch);
     if (!asset) return Response.json({ error: "Not found." }, { status: 404 });
-    for (const path of await pathsUsingAssets(supabase, [id])) revalidatePath(path);
+    await revalidateAssetPages(supabase, [id]);
     return Response.json({ asset });
   } catch (err) {
     return serverError("Library update failed", err);

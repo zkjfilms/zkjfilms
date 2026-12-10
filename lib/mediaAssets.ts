@@ -1,6 +1,7 @@
 // Server-side data layer for the site media library. Every new photo goes
 // through createLibraryAsset: process → upload → insert, deleting the
 // uploaded object if the insert fails so no orphan files are left behind.
+import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   MEDIA_ASSET_COLUMNS, applyTagEdit, normalizeTags,
@@ -92,6 +93,17 @@ export async function slotsUsingAssets(supabase: SupabaseClient, ids: string[]):
 export async function pathsUsingAssets(supabase: SupabaseClient, ids: string[]): Promise<string[]> {
   const slots = await slotsUsingAssets(supabase, ids);
   return [...new Set(slots.flatMap((s) => getSlot(s)?.paths ?? []))];
+}
+
+// Refresh the public pages that show these photos. Best-effort: the edit is
+// already saved, so a failure here is logged (pages catch up within the ISR
+// window) instead of turning a successful save into an error.
+export async function revalidateAssetPages(supabase: SupabaseClient, ids: string[]): Promise<void> {
+  try {
+    for (const path of await pathsUsingAssets(supabase, ids)) revalidatePath(path);
+  } catch (err) {
+    console.error("Library revalidation failed", err);
+  }
 }
 
 export async function updateLibraryAsset(
