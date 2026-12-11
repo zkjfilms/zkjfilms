@@ -152,6 +152,7 @@ export default function InvoiceList({
         <InvoiceForm
           appointmentTypes={appointmentTypes}
           bookings={bookings}
+          paymentSetup={{ configuredMethods: [], defaultProvider: "stripe" }}
           onDone={() => setCreating(false)}
           onCancel={() => setCreating(false)}
         />

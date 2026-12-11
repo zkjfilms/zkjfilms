@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import type { AppointmentType } from "@/app/admin/appointment-types/AppointmentTypeList";
 import { addMinutesToTime, businessLocalToUtcIso, utcIsoToBusinessDate } from "@/lib/scheduling";
 import { STUDIO_ADDRESS } from "@/lib/seo";
+import type { DirectMethod, InvoiceProvider, SourceLine } from "@/lib/directInvoices";
+import type { PaymentSetup } from "@/lib/paymentSettings";
+import DirectInvoiceFields, { initialDirectFields, type DirectFieldsState } from "./DirectInvoiceFields";
 
 type BookingOption = {
   id: string;
@@ -27,33 +30,79 @@ const MAX_LINE_BOOKINGS = 10;
 
 type BookingMode = "none" | "existing";
 
+export type InvoiceFormInitial = {
+  provider: InvoiceProvider;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  bookingId: string | null;
+  lines: SourceLine[];
+  dueDate: string;
+  location: string;
+  notes: string;
+  methods: DirectMethod[];
+  depositCents: number | null;
+  autoReminders: boolean;
+};
+
+function sourceLineToFormLine(l: SourceLine): LineItem {
+  return {
+    date: l.date ?? "",
+    startTime: l.booking?.startTime ?? "",
+    appointmentTypeId: l.booking?.appointmentTypeId ?? "",
+    description: l.description,
+    amount: (l.amountCents / 100).toFixed(2),
+  };
+}
+
 export default function InvoiceForm({
   appointmentTypes,
   bookings,
   onDone,
   onCancel,
+  paymentSetup,
+  initial,
+  editInvoiceId,
 }: {
   appointmentTypes: AppointmentType[];
   bookings: BookingOption[];
   onDone: () => void;
   onCancel: () => void;
+  paymentSetup: PaymentSetup;
+  initial?: InvoiceFormInitial;
+  editInvoiceId?: string;
 }) {
   const router = useRouter();
-  const [clientName, setClientName] = useState("");
-  const [clientEmail, setClientEmail] = useState("");
-  const [phone, setPhone] = useState("");
+  const [clientName, setClientName] = useState(initial?.clientName ?? "");
+  const [clientEmail, setClientEmail] = useState(initial?.clientEmail ?? "");
+  const [phone, setPhone] = useState(initial?.clientPhone ?? "");
   const [addressLine1, setAddressLine1] = useState("");
   const [addressCity, setAddressCity] = useState("");
   const [addressState, setAddressState] = useState("");
   const [addressPostalCode, setAddressPostalCode] = useState("");
-  const [bookingMode, setBookingMode] = useState<BookingMode>("none");
+  const [bookingMode, setBookingMode] = useState<BookingMode>(initial?.bookingId ? "existing" : "none");
   const [bookingSearch, setBookingSearch] = useState("");
-  const [selectedBookingId, setSelectedBookingId] = useState("");
-  const [notes, setNotes] = useState("");
-  const [location, setLocation] = useState(STUDIO_ADDRESS);
+  const [selectedBookingId, setSelectedBookingId] = useState(initial?.bookingId ?? "");
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [location, setLocation] = useState(initial?.location || STUDIO_ADDRESS);
   const [pricingAppointmentTypeId, setPricingAppointmentTypeId] = useState("");
-  const [lineItems, setLineItems] = useState<LineItem[]>([EMPTY_LINE_ITEM]);
-  const [dueDate, setDueDate] = useState("");
+  const [lineItems, setLineItems] = useState<LineItem[]>(
+    initial?.lines.length ? initial.lines.map(sourceLineToFormLine) : [EMPTY_LINE_ITEM],
+  );
+  const [dueDate, setDueDate] = useState(initial?.dueDate ?? "");
+  const [direct, setDirect] = useState<DirectFieldsState>(
+    initial
+      ? {
+          provider: initial.provider,
+          methods: initial.methods,
+          deposit: initial.depositCents ? (initial.depositCents / 100).toFixed(2) : "",
+          autoReminders: initial.autoReminders,
+        }
+      : initialDirectFields(paymentSetup),
+  );
+  const [sendUpdate, setSendUpdate] = useState(true);
+  const [emailFailed, setEmailFailed] = useState(false);
+  const totalCents = lineItems.reduce((s, i) => s + (Number(i.amount) > 0 ? Math.round(Number(i.amount) * 100) : 0), 0);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState("");
 
@@ -296,8 +345,31 @@ export default function InvoiceForm({
       return;
     }
 
+    if (direct.provider === "direct") {
+      if (direct.methods.length === 0) {
+        setError("Choose at least one payment method.");
+        setStatus("error");
+        return;
+      }
+      if (direct.deposit.trim()) {
+        const deposit = Number(direct.deposit);
+        if (!Number.isFinite(deposit) || deposit <= 0) {
+          setError("Enter a valid deposit.");
+          setStatus("error");
+          return;
+        }
+        if (Math.round(deposit * 100) > totalCents) {
+          setError("The deposit can't be more than the total.");
+          setStatus("error");
+          return;
+        }
+      }
+    }
+
     const billingAddress =
-      addressLine1.trim() || addressCity.trim() || addressState.trim() || addressPostalCode.trim()
+      direct.provider !== "stripe"
+        ? null
+        : addressLine1.trim() || addressCity.trim() || addressState.trim() || addressPostalCode.trim()
         ? {
             line1: addressLine1.trim(),
             city: addressCity.trim(),
@@ -309,8 +381,8 @@ export default function InvoiceForm({
     const bookingId = bookingMode === "existing" ? selectedBookingId || null : null;
 
     try {
-      const response = await fetch("/api/admin/invoices", {
-        method: "POST",
+      const response = await fetch(editInvoiceId ? `/api/admin/invoices/${editInvoiceId}` : "/api/admin/invoices", {
+        method: editInvoiceId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientName: clientName.trim(),
@@ -322,12 +394,32 @@ export default function InvoiceForm({
           dueDate: dueDate || null,
           clientPhone: phone.trim() || null,
           billingAddress,
+          provider: direct.provider,
+          direct:
+            direct.provider === "direct"
+              ? {
+                  methods: direct.methods,
+                  depositCents: direct.deposit ? Math.round(Number(direct.deposit) * 100) : null,
+                  autoReminders: direct.autoReminders,
+                }
+              : null,
+          ...(editInvoiceId ? { full: true, sendUpdate } : {}),
         }),
       });
-      const data: { error?: string } = await response.json();
+      const data: { error?: string; emailFailed?: boolean } = await response.json();
       if (!response.ok) {
         setError(data.error ?? "Something went wrong. Please try again.");
         setStatus("error");
+        return;
+      }
+
+      if (data.emailFailed) {
+        setEmailFailed(true);
+        setStatus("idle");
+        setTimeout(() => {
+          router.refresh();
+          onDone();
+        }, 4000);
         return;
       }
 
@@ -383,39 +475,41 @@ export default function InvoiceForm({
         />
       </div>
 
-      <div>
-        <p className="mb-2 block text-xs uppercase tracking-[0.15em] text-muted">Billing address (optional)</p>
-        <input
-          type="text"
-          placeholder="Address line 1"
-          value={addressLine1}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressLine1(e.target.value)}
-          className="mb-3 w-full border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
-        />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      {direct.provider === "stripe" && (
+        <div>
+          <p className="mb-2 block text-xs uppercase tracking-[0.15em] text-muted">Billing address (optional)</p>
           <input
             type="text"
-            placeholder="City"
-            value={addressCity}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressCity(e.target.value)}
-            className="border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
+            placeholder="Address line 1"
+            value={addressLine1}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressLine1(e.target.value)}
+            className="mb-3 w-full border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
           />
-          <input
-            type="text"
-            placeholder="State"
-            value={addressState}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressState(e.target.value)}
-            className="border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
-          />
-          <input
-            type="text"
-            placeholder="ZIP"
-            value={addressPostalCode}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressPostalCode(e.target.value)}
-            className="border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
-          />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <input
+              type="text"
+              placeholder="City"
+              value={addressCity}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressCity(e.target.value)}
+              className="border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
+            />
+            <input
+              type="text"
+              placeholder="State"
+              value={addressState}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressState(e.target.value)}
+              className="border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
+            />
+            <input
+              type="text"
+              placeholder="ZIP"
+              value={addressPostalCode}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setAddressPostalCode(e.target.value)}
+              className="border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent"
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       <div>
         <p className="mb-2 block text-xs uppercase tracking-[0.15em] text-muted">Booking</p>
@@ -599,6 +693,14 @@ export default function InvoiceForm({
         )}
       </div>
 
+      <DirectInvoiceFields
+        value={direct}
+        onChange={setDirect}
+        setup={paymentSetup}
+        totalCents={totalCents}
+        providerLocked={!!editInvoiceId}
+      />
+
       <div>
         <label htmlFor="dueDate" className="block text-xs uppercase tracking-[0.15em] text-muted">
           Due date (optional — defaults to 30 days)
@@ -613,14 +715,26 @@ export default function InvoiceForm({
       </div>
 
       {error && <p className="text-xs text-red-700">{error}</p>}
+      {emailFailed && (
+        <p className="text-xs text-amber-700">
+          Invoice created, but the email didn&apos;t send — copy the link from the list and send it yourself.
+        </p>
+      )}
+
+      {editInvoiceId && (
+        <label className="flex items-center gap-2 text-sm text-foreground">
+          <input type="checkbox" checked={sendUpdate} onChange={(e) => setSendUpdate(e.target.checked)} />
+          Email the updated invoice to the client
+        </label>
+      )}
 
       <div className="flex items-center gap-4">
         <button
           type="submit"
-          disabled={status === "loading"}
+          disabled={status === "loading" || emailFailed}
           className="border border-foreground px-6 py-2 text-xs uppercase tracking-[0.2em] text-foreground transition-colors hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {status === "loading" ? "Sending…" : "Send invoice"}
+          {status === "loading" ? "Sending…" : editInvoiceId ? "Save changes" : "Send invoice"}
         </button>
         <button
           type="button"
