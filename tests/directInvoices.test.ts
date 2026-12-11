@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import {
+  addDaysToDate,
+  bookingThresholdReached,
+  canVoidDirect,
+  directEditMode,
+  invoicePageUrl,
+  parseDirectOptions,
+  parseLimitedEdit,
+  parsePaymentReport,
+  parseRecordPayment,
+  paymentsCsv,
+  pendingFromDirectInvoice,
+  pickReminder,
+  shouldBookLines,
+  sumCents,
+  summarizeDirectInvoice,
+} from "@/lib/directInvoices";
+
+const TODAY = "2026-12-10";
+
+describe("sumCents", () => {
+  it("sums and tolerates null", () => {
+    expect(sumCents([{ amount_cents: 100 }, { amount_cents: 250 }])).toBe(350);
+    expect(sumCents(null)).toBe(0);
+  });
+});
+
+describe("summarizeDirectInvoice", () => {
+  const base = { status: "open", totalCents: 120000, paidCents: 0, dueDate: "2026-12-20", today: TODAY };
+  it("open with full balance", () => {
+    expect(summarizeDirectInvoice(base)).toEqual({ status: "open", paidCents: 0, balanceCents: 120000, overdue: false });
+  });
+  it("partial", () => {
+    expect(summarizeDirectInvoice({ ...base, paidCents: 60000 })).toMatchObject({ status: "partial", balanceCents: 60000 });
+  });
+  it("paid when balance hits zero even if status lags", () => {
+    expect(summarizeDirectInvoice({ ...base, paidCents: 120000 })).toMatchObject({ status: "paid", balanceCents: 0 });
+  });
+  it("overdue only after the due date, never when paid or void", () => {
+    expect(summarizeDirectInvoice({ ...base, dueDate: "2026-12-09" }).overdue).toBe(true);
+    expect(summarizeDirectInvoice({ ...base, dueDate: TODAY }).overdue).toBe(false);
+    expect(summarizeDirectInvoice({ ...base, dueDate: "2026-12-09", status: "void" })).toMatchObject({ status: "void", overdue: false });
+  });
+});
+
+describe("booking threshold", () => {
+  it("needs a payment; deposit sets the bar", () => {
+    expect(bookingThresholdReached(0, null)).toBe(false);
+    expect(bookingThresholdReached(1, null)).toBe(true);
+    expect(bookingThresholdReached(29999, 30000)).toBe(false);
+    expect(bookingThresholdReached(30000, 30000)).toBe(true);
+  });
+  it("books exactly once", () => {
+    const p = { paidCents: 30000, depositCents: 30000, lineBookingsBookedAt: null, lineBookingCount: 2 };
+    expect(shouldBookLines(p)).toBe(true);
+    expect(shouldBookLines({ ...p, lineBookingsBookedAt: "2026-12-10T00:00:00Z" })).toBe(false);
+    expect(shouldBookLines({ ...p, lineBookingCount: 0 })).toBe(false);
+  });
+});
+
+describe("addDaysToDate", () => {
+  it("crosses month and year", () => {
+    expect(addDaysToDate("2026-12-30", 3)).toBe("2027-01-02");
+    expect(addDaysToDate("2026-03-01", -1)).toBe("2026-02-28");
+  });
+});
+
+describe("parseRecordPayment", () => {
+  const ok = { amountCents: 50000, method: "zelle", receivedOn: TODAY, note: " first half ", sendReceipt: true };
+  it("parses", () => {
+    expect(parseRecordPayment(ok, 120000, TODAY)).toEqual({
+      amountCents: 50000, method: "zelle", receivedOn: TODAY, note: "first half", sendReceipt: true,
+    });
+  });
+  it("rejects overpayment, bad method, future date, long note", () => {
+    expect(parseRecordPayment({ ...ok, amountCents: 120001 }, 120000, TODAY)).toHaveProperty("error");
+    expect(parseRecordPayment({ ...ok, method: "stripe" }, 120000, TODAY)).toHaveProperty("error");
+    expect(parseRecordPayment({ ...ok, receivedOn: "2026-12-11" }, 120000, TODAY)).toHaveProperty("error");
+    expect(parseRecordPayment({ ...ok, note: "x".repeat(301) }, 120000, TODAY)).toHaveProperty("error");
+  });
+  it("defaults sendReceipt to true", () => {
+    const { sendReceipt: _omit, ...rest } = ok;
+    expect(parseRecordPayment(rest, 120000, TODAY)).toMatchObject({ sendReceipt: true });
+  });
+});
+
+describe("parseDirectOptions", () => {
+  const configured = ["zelle", "check", "bank_transfer"] as const;
+  it("parses and dedupes", () => {
+    expect(parseDirectOptions({ methods: ["zelle", "zelle", "check"], depositCents: 30000, autoReminders: false }, 120000, [...configured]))
+      .toEqual({ methods: ["zelle", "check"], depositCents: 30000, autoReminders: false });
+  });
+  it("requires a configured method and a sane deposit", () => {
+    expect(parseDirectOptions({ methods: [] }, 1000, [...configured])).toHaveProperty("error");
+    expect(parseDirectOptions({ methods: ["venmo"] }, 1000, [...configured])).toHaveProperty("error");
+    expect(parseDirectOptions({ methods: ["zelle"], depositCents: 1001 }, 1000, [...configured])).toHaveProperty("error");
+  });
+  it("defaults autoReminders on and deposit off", () => {
+    expect(parseDirectOptions({ methods: ["zelle"] }, 1000, [...configured])).toEqual({ methods: ["zelle"], depositCents: null, autoReminders: true });
+  });
+});
+
+describe("edit rules", () => {
+  it("full edit only with no payments and nothing booked", () => {
+    expect(directEditMode({ paymentCount: 0, lineBookingsBookedAt: null })).toBe("full");
+    expect(directEditMode({ paymentCount: 1, lineBookingsBookedAt: null })).toBe("limited");
+    expect(directEditMode({ paymentCount: 0, lineBookingsBookedAt: "2026-12-10T00:00:00Z" })).toBe("limited");
+  });
+  it("limited edit parses only provided fields", () => {
+    expect(parseLimitedEdit({ autoReminders: false }, ["zelle"])).toEqual({ autoReminders: false });
+    expect(parseLimitedEdit({ dueDate: "2027-01-05", methods: ["zelle"] }, ["zelle"])).toEqual({ dueDate: "2027-01-05", methods: ["zelle"] });
+    expect(parseLimitedEdit({ methods: ["venmo"] }, ["zelle"])).toHaveProperty("error");
+    expect(parseLimitedEdit({}, ["zelle"])).toHaveProperty("error");
+  });
+  it("void only while open with no payments", () => {
+    expect(canVoidDirect({ status: "open", paymentCount: 0 })).toEqual({ ok: true });
+    expect(canVoidDirect({ status: "open", paymentCount: 1 }).ok).toBe(false);
+    expect(canVoidDirect({ status: "paid", paymentCount: 0 }).ok).toBe(false);
+  });
+});
+
+describe("parsePaymentReport", () => {
+  const allowed = ["zelle", "check"] as const;
+  it("parses", () => {
+    expect(parsePaymentReport({ method: "zelle", amountCents: 60000, note: " sent from Jane's account " }, [...allowed]))
+      .toEqual({ kind: "report", method: "zelle", amountCents: 60000, note: "sent from Jane's account" });
+  });
+  it("flags the honeypot as spam", () => {
+    expect(parsePaymentReport({ method: "zelle", website: "http://spam" }, [...allowed])).toEqual({ kind: "spam" });
+  });
+  it("rejects methods the invoice doesn't offer", () => {
+    expect(parsePaymentReport({ method: "venmo" }, [...allowed])).toHaveProperty("error");
+  });
+});
+
+describe("pickReminder", () => {
+  const base = { dueDate: "2026-12-20", createdOn: "2026-12-01", sent: [], paused: false };
+  it("before_due from 3 days before", () => {
+    expect(pickReminder({ ...base, today: "2026-12-16" })).toBeNull();
+    expect(pickReminder({ ...base, today: "2026-12-17" })).toBe("before_due");
+  });
+  it("skips before_due when created inside the window", () => {
+    expect(pickReminder({ ...base, createdOn: "2026-12-18", today: "2026-12-18" })).toBeNull();
+  });
+  it("overdue_1 the day after due, overdue_7 a week after", () => {
+    expect(pickReminder({ ...base, today: "2026-12-21", sent: ["before_due"] })).toBe("overdue_1");
+    expect(pickReminder({ ...base, today: "2026-12-27", sent: ["before_due", "overdue_1"] })).toBe("overdue_7");
+  });
+  it("sends only the latest applicable kind and never repeats", () => {
+    expect(pickReminder({ ...base, today: "2026-12-30" })).toBe("overdue_7");
+    expect(pickReminder({ ...base, today: "2026-12-22", sent: ["overdue_1"] })).toBeNull();
+    expect(pickReminder({ ...base, today: "2027-01-30", sent: ["overdue_7"] })).toBeNull();
+  });
+  it("pauses", () => {
+    expect(pickReminder({ ...base, today: "2026-12-21", paused: true })).toBeNull();
+  });
+});
+
+describe("paymentsCsv", () => {
+  it("quotes, neutralizes formulas, formats amounts", () => {
+    const csv = paymentsCsv([
+      { receivedOn: "2026-12-10", invoiceNumber: "ZKJ-0001", clientName: "Smith, Jane", method: "zelle", amountCents: 60050, note: "=HYPERLINK(1)" },
+    ]);
+    expect(csv).toBe(
+      "Date received,Invoice,Client,Method,Amount,Note\r\n" +
+        '2026-12-10,ZKJ-0001,"Smith, Jane",Zelle,600.50,\'=HYPERLINK(1)\r\n',
+    );
+  });
+});
+
+describe("urls and pending bookings", () => {
+  it("builds the invoice page url", () => {
+    expect(invoicePageUrl("abc")).toBe("https://zkjfilms.com/invoice/abc");
+  });
+  it("maps stored line bookings to pending bookings", () => {
+    expect(
+      pendingFromDirectInvoice(
+        { line_bookings: [{ appointmentTypeId: "t1", date: "2026-12-20", startTime: "10:00" }], client_phone: null, booking_notes: "bring props", location: null },
+        "Studio",
+      ),
+    ).toEqual([{ appointmentTypeId: "t1", date: "2026-12-20", startTime: "10:00", clientPhone: "", notes: "bring props", location: "Studio" }]);
+  });
+});
