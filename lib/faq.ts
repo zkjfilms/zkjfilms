@@ -3,6 +3,7 @@ import {
   type AppointmentTypeRow,
 } from "@/lib/availabilityQuery";
 import { formatPrice, formatSessionLength } from "@/lib/format";
+import { getSupabaseClient } from "@/lib/supabase";
 
 export type FaqCategory =
   | "Pricing"
@@ -81,15 +82,14 @@ export const FAQ_ITEMS: FaqItem[] = [
       "The studio is at 2101 W Broadway Ave, Suite 208, Columbia, MO — in the Crossroads plaza. Parking is free on-site; the easiest entrance is up the stairs by Planet Fitness, and there's also a ramp for accessible entry.",
   },
   {
-    // Notice windows here mirror the live, admin-editable scheduling_limits
-    // table (min_notice_hours/max_advance_days/cancel_reschedule_notice_hours),
-    // managed via app/admin/availability/SchedulingLimitsForm.tsx. If those
-    // settings change, update this answer to match.
+    // Static fallback only: getFaqItems() rebuilds this answer from the live
+    // scheduling_limits row (buildBookingWindowAnswer), so admin changes to
+    // the notice windows show up here automatically.
     id: "booking-window-reschedule",
     category: "Logistics",
     question: "How far ahead do I need to book, and can I reschedule?",
     answer:
-      "Sessions can be booked online starting 24 hours out and up to a year in advance. Need to cancel or reschedule? You can do that yourself online up to 48 hours before your session for a full refund — inside that window, just reach out directly.",
+      "Sessions can be booked online starting 24 hours out and up to a year in advance. Need to cancel or reschedule? You can do that yourself online up to 24 hours before your session — cancellations are refunded minus the card processing fee. Inside that window, just reach out directly.",
   },
   {
     id: "music-venue-access",
@@ -143,17 +143,59 @@ function buildSessionCostAnswer(types: AppointmentTypeRow[]): string | null {
 // query fails or a service can't be matched, so the page never breaks or
 // shows a malformed answer.
 export async function getFaqItems(): Promise<FaqItem[]> {
-  let dynamicAnswer: string | null = null;
-  try {
-    const types = await fetchActiveAppointmentTypes();
-    dynamicAnswer = buildSessionCostAnswer(types);
-  } catch (err) {
-    console.error("Failed to load live pricing for FAQ:", err);
-  }
+  const [costAnswer, windowAnswer] = await Promise.all([
+    fetchActiveAppointmentTypes()
+      .then(buildSessionCostAnswer)
+      .catch((err) => {
+        console.error("Failed to load live pricing for FAQ:", err);
+        return null;
+      }),
+    loadBookingWindowAnswer(),
+  ]);
 
-  if (!dynamicAnswer) return FAQ_ITEMS;
+  return FAQ_ITEMS.map((item) => {
+    if (item.id === "session-cost" && costAnswer) return { ...item, answer: costAnswer };
+    if (item.id === "booking-window-reschedule" && windowAnswer) return { ...item, answer: windowAnswer };
+    return item;
+  });
+}
 
-  return FAQ_ITEMS.map((item) =>
-    item.id === "session-cost" ? { ...item, answer: dynamicAnswer } : item,
+function hoursPhrase(hours: number): string {
+  if (hours % 24 === 0 && hours >= 72) return `${hours / 24} days`;
+  return hours === 1 ? "1 hour" : `${hours} hours`;
+}
+
+function daysPhrase(days: number): string {
+  if (days === 365 || days === 366) return "a year";
+  if (days % 30 === 0 && days >= 60) return `${days / 30} months`;
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+// The booking-window answer from the live scheduling_limits settings
+// (Admin → Availability), so the FAQ can't drift from what /book and
+// /manage actually enforce.
+export function buildBookingWindowAnswer(limits: {
+  min_notice_hours: number;
+  max_advance_days: number;
+  cancel_reschedule_notice_hours: number;
+}): string {
+  return (
+    `Sessions can be booked online starting ${hoursPhrase(limits.min_notice_hours)} out and up to ${daysPhrase(limits.max_advance_days)} in advance. ` +
+    `Need to cancel or reschedule? You can do that yourself online up to ${hoursPhrase(limits.cancel_reschedule_notice_hours)} before your session — ` +
+    "cancellations are refunded minus the card processing fee. Inside that window, just reach out directly."
   );
+}
+
+async function loadBookingWindowAnswer(): Promise<string | null> {
+  try {
+    const { data, error } = await getSupabaseClient()
+      .from("scheduling_limits")
+      .select("min_notice_hours, max_advance_days, cancel_reschedule_notice_hours")
+      .single();
+    if (error || !data) throw error ?? new Error("No scheduling_limits row");
+    return buildBookingWindowAnswer(data);
+  } catch (err) {
+    console.error("Failed to load scheduling limits for FAQ:", err);
+    return null;
+  }
 }

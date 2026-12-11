@@ -42,3 +42,31 @@ export async function createFullPaymentCheckoutSession(params: {
     expires_at: Math.floor(Date.now() / 1000) + HOLD_SECONDS,
   });
 }
+
+// What a client self-cancel refunds: the amount paid minus Stripe's
+// processing fee, which Stripe keeps on a refund. Pure, for testing.
+export function refundAfterFeeCents(paidCents: number, feeCents: number): number {
+  return Math.max(0, paidCents - Math.max(0, feeCents));
+}
+
+// Refunds a booking payment minus Stripe's actual processing fee for that
+// charge. If the fee can't be read (no balance transaction yet), refunds in
+// full rather than guessing — never under-refund on a lookup failure.
+export async function refundMinusProcessingFee(
+  paymentIntentId: string,
+): Promise<{ refundedCents: number; feeCents: number; paidCents: number }> {
+  const stripe = getStripeClient();
+  const intent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ["latest_charge.balance_transaction"],
+  });
+  const paidCents = intent.amount_received;
+  const charge = typeof intent.latest_charge === "object" ? intent.latest_charge : null;
+  const balance = charge && typeof charge.balance_transaction === "object" ? charge.balance_transaction : null;
+  const feeCents = balance ? balance.fee : 0;
+  if (!balance) console.error(`No balance transaction for ${paymentIntentId}; refunding in full.`);
+
+  const amount = refundAfterFeeCents(paidCents, feeCents);
+  if (amount === 0) return { refundedCents: 0, feeCents, paidCents };
+  const refund = await stripe.refunds.create({ payment_intent: paymentIntentId, amount });
+  return { refundedCents: refund.amount ?? amount, feeCents, paidCents };
+}

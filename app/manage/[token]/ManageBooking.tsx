@@ -290,7 +290,7 @@ export default function ManageBooking({
           <div className="space-y-4 border border-border p-6">
             <p className="text-sm text-foreground">
               Cancel this booking? Your session time is released and your payment is
-              refunded. This can&rsquo;t be undone.
+              refunded, minus the card processing fee. This can&rsquo;t be undone.
             </p>
             <div className="flex flex-wrap gap-4">
               <button

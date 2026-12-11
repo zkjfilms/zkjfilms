@@ -601,14 +601,18 @@ export async function sendAdminBookingsConfirmedEmail(params: {
 export async function sendBookingCanceledEmail(params: {
   booking: BookingForEmail;
   refundedCents: number | null;
+  // Set when the refund held back the card processing fee (client self-cancel).
+  feeCents?: number | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { booking, refundedCents } = params;
+  const { booking, refundedCents, feeCents } = params;
   const typeName = appointmentTypeName(booking);
   const when = formatTimeRange(booking.start_time, booking.end_time);
   const intro = [`Your ${typeName} session on ${when} has been canceled.`];
   if (refundedCents) {
     intro.push(
-      `A full refund of ${formatCents(refundedCents)} has been issued to your original payment method; it can take 5–10 business days to appear.`,
+      feeCents
+        ? `A refund of ${formatCents(refundedCents)} (your payment minus the ${formatCents(feeCents)} card processing fee) has been issued to your original payment method; it can take 5–10 business days to appear.`
+        : `A full refund of ${formatCents(refundedCents)} has been issued to your original payment method; it can take 5–10 business days to appear.`,
     );
   }
   return sendClientEmail({

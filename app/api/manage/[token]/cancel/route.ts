@@ -1,6 +1,6 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { sendBookingCanceledEmail, notifyOwner } from "@/lib/email";
-import { getStripeClient } from "@/lib/stripe";
+import { refundMinusProcessingFee } from "@/lib/stripe";
 import { voidUnsignedDocuments } from "@/lib/documents/delivery";
 import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
 import { deleteGoogleCalendarEvent } from "@/lib/googleCalendar";
@@ -71,13 +71,17 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   // (matches how many real-world coupon systems treat a redeemed code as
   // consumed regardless of what happens to the purchase afterward), not an
   // oversight — confirmed with the business owner.
+  // Self-cancels are refunded minus Stripe's processing fee, which Stripe
+  // keeps on refunds (the FAQ and the cancel screen say so). Admin cancels
+  // still refund in full.
   let refundedCents: number | null = null;
+  let feeCents: number | null = null;
   let refundFailed = false;
   if (booking.payment_intent_id) {
     try {
-      const stripe = getStripeClient();
-      const refund = await stripe.refunds.create({ payment_intent: booking.payment_intent_id });
-      refundedCents = refund.amount ?? null;
+      const refund = await refundMinusProcessingFee(booking.payment_intent_id);
+      refundedCents = refund.refundedCents || null;
+      feeCents = refund.feeCents || null;
     } catch (err) {
       refundFailed = true;
       // Cancellation always succeeds even if the refund call fails —
@@ -91,7 +95,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   // The client gets a written confirmation of their own cancellation, and
   // the studio hears about it. Neither may fail the request.
   try {
-    const result = await sendBookingCanceledEmail({ booking, refundedCents });
+    const result = await sendBookingCanceledEmail({ booking, refundedCents, feeCents });
     if (!result.ok) console.error("Client cancel confirmation failed:", result.error);
   } catch (err) {
     console.error("Client cancel confirmation failed:", err);
