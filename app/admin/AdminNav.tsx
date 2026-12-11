@@ -39,6 +39,7 @@ const GROUPS: { label: string; href: string; links: { href: string; label: strin
     links: [
       { href: "/admin/contracts", label: "Contracts" },
       { href: "/admin/invoices", label: "Invoices" },
+      { href: "/admin/payment-details", label: "Payment details" },
       { href: "/admin/templates", label: "Templates" },
     ],
   },
@@ -62,6 +63,7 @@ const SECTION_LABELS: Record<string, string> = {
   "site-photos": "Site photos",
   contracts: "Contracts",
   invoices: "Invoices",
+  "payment-details": "Payment details",
   templates: "Templates",
 };
 const RECORD_LABELS: Record<string, string> = {
