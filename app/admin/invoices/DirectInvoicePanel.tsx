@@ -98,22 +98,34 @@ export default function DirectInvoicePanel({
   const methods = invoice.payment_methods ?? [];
   const isOpen = invoice.status === "open" && summary.status !== "paid";
 
-  // Record-payment form. A reported payment pre-fills method and amount.
-  const [amount, setAmount] = useState(
-    dollars(
-      latestReport?.amount_cents && latestReport.amount_cents <= summary.balanceCents
-        ? latestReport.amount_cents
-        : summary.balanceCents,
-    ),
-  );
-  const [method, setMethod] = useState<RecordMethod>(latestReport?.method ?? methods[0] ?? "zelle");
+  // Record-payment and limited-edit fields are (re)seeded from the current
+  // props when the section is opened, since the panel stays mounted across
+  // router.refresh().
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<RecordMethod>("zelle");
   const [receivedOn, setReceivedOn] = useState(today);
   const [note, setNote] = useState("");
   const [sendReceipt, setSendReceipt] = useState(true);
+  const [editDue, setEditDue] = useState("");
+  const [editMethods, setEditMethods] = useState<DirectMethod[]>([]);
 
-  // Limited edit (after a payment or booked session).
-  const [editDue, setEditDue] = useState(invoice.due_date ?? "");
-  const [editMethods, setEditMethods] = useState<DirectMethod[]>(methods);
+  function toggleRecord() {
+    if (section === "record") {
+      setSection(null);
+      return;
+    }
+    setAmount(
+      dollars(
+        latestReport?.amount_cents && latestReport.amount_cents <= summary.balanceCents
+          ? latestReport.amount_cents
+          : summary.balanceCents,
+      ),
+    );
+    setMethod(latestReport?.method ?? methods[0] ?? "zelle");
+    setReceivedOn(today);
+    setNote("");
+    setSection("record");
+  }
 
   async function run(fn: () => Promise<SendResult>, success: (data: Record<string, unknown>) => string) {
     setBusy(true);
@@ -192,7 +204,13 @@ export default function DirectInvoicePanel({
     if (directEditMode({ paymentCount: invoice.invoice_payments.length, lineBookingsBookedAt: invoice.line_bookings_booked_at }) === "full") {
       onFullEdit();
     } else {
-      setSection(section === "edit" ? null : "edit");
+      if (section === "edit") {
+        setSection(null);
+        return;
+      }
+      setEditDue(invoice.due_date ?? "");
+      setEditMethods(methods.filter((m) => setup.configuredMethods.includes(m)));
+      setSection("edit");
     }
   }
 
@@ -223,7 +241,7 @@ export default function DirectInvoicePanel({
 
       <div className="flex flex-wrap items-center gap-4">
         {isOpen && (
-          <button type="button" className={LINK} onClick={() => setSection(section === "record" ? null : "record")}>
+          <button type="button" className={LINK} onClick={toggleRecord}>
             Record payment
           </button>
         )}
