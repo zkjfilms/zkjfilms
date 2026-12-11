@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseClient } from "@/lib/supabase";
 import { fetchActiveSchedules, settle } from "@/lib/schedulesDb";
+import { ensureFreshBusyBlocks } from "@/lib/googleCalendar";
 import {
   resolveHoursForDate,
   businessDayUtcBounds,
@@ -26,6 +27,7 @@ export async function loadDayContext(date: string): Promise<{
   busyBlocks: { startMinutes: number; endMinutes: number }[];
   bookings: ClashBooking[];
 }> {
+  await ensureFreshBusyBlocks();
   const supabase = getSupabaseClient();
   const { startUtc, endUtc } = businessDayUtcBounds(date);
 
@@ -45,8 +47,9 @@ export async function loadDayContext(date: string): Promise<{
     supabase
       .from("google_busy_blocks_cache")
       .select("start_time, end_time")
-      .gte("start_time", startUtc)
-      .lt("start_time", endUtc),
+      // Overlap, not "starts today": a multi-day event blocks every day.
+      .lt("start_time", endUtc)
+      .gt("end_time", startUtc),
   ]);
   for (const r of [schedules, overrides, blocked, bookings, busy]) {
     if (r.error) throw r.error;
@@ -66,9 +69,10 @@ export async function loadDayContext(date: string): Promise<{
       endTime: b.end_time,
       reason: b.reason ?? null,
     })),
+    // Clipped to this day, since one Google event can span several days.
     busyBlocks: (busy.data ?? []).map((b) => ({
-      startMinutes: toLocalMinutes(b.start_time, date),
-      endMinutes: toLocalMinutes(b.end_time, date),
+      startMinutes: Math.max(0, toLocalMinutes(b.start_time, date)),
+      endMinutes: Math.min(24 * 60, toLocalMinutes(b.end_time, date)),
     })),
     bookings: (bookings.data ?? []).map((b) => ({
       id: b.id,

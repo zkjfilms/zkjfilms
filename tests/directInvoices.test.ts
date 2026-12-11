@@ -89,7 +89,8 @@ describe("parseRecordPayment", () => {
     expect(parseRecordPayment({ ...ok, note: "x".repeat(301) }, 120000, TODAY)).toHaveProperty("error");
   });
   it("defaults sendReceipt to true", () => {
-    const { sendReceipt: _omit, ...rest } = ok;
+    const rest: Record<string, unknown> = { ...ok };
+    delete rest.sendReceipt;
     expect(parseRecordPayment(rest, 120000, TODAY)).toMatchObject({ sendReceipt: true });
   });
 });

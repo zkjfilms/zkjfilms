@@ -1,9 +1,11 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { fetchActiveSchedules, settle } from "@/lib/schedulesDb";
+import { ensureFreshBusyBlocks } from "@/lib/googleCalendar";
 import {
   computeOpenSlots,
   businessDayUtcBounds,
   utcIsoToBusinessDate,
+  busyBlockOnDate,
   type AvailabilityOverride,
   type SchedulingLimits,
 } from "@/lib/scheduling";
@@ -28,6 +30,10 @@ function toMinutesSinceMidnightLocal(iso: string): number {
 // constraint on bookings.time_range remains the real backstop.
 function clampEndOfDay(startMinutes: number, endMinutes: number): number {
   return endMinutes < startMinutes ? 24 * 60 : endMinutes;
+}
+
+function busyBlocksOnDate(blocks: { start_time: string; end_time: string }[], date: string) {
+  return blocks.map((b) => busyBlockOnDate(b, date)).filter((b): b is NonNullable<typeof b> => b !== null);
 }
 
 function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
@@ -74,6 +80,7 @@ export async function fetchOpenSlotsForDate(params: {
   date: string;
   appointmentType: AppointmentTypeRow;
 }): Promise<ReturnType<typeof computeOpenSlots>> {
+  await ensureFreshBusyBlocks();
   const supabase = getSupabaseClient();
   const { date, appointmentType } = params;
 
@@ -108,8 +115,9 @@ export async function fetchOpenSlotsForDate(params: {
     supabase
       .from("google_busy_blocks_cache")
       .select("start_time, end_time")
-      .gte("start_time", startUtc)
-      .lt("start_time", endUtc),
+      // Overlap, not "starts today": a multi-day event blocks every day.
+      .lt("start_time", endUtc)
+      .gt("end_time", startUtc),
     supabase.from("scheduling_limits").select("*").single(),
   ]);
 
@@ -194,11 +202,7 @@ export async function fetchOpenSlotsForDate(params: {
         bufferAfterMinutes: type?.buffer_after_minutes ?? 0,
       };
     }),
-    busyBlocks: (busy ?? []).map((b) => {
-      const startMinutes = toMinutesSinceMidnightLocal(b.start_time);
-      const endMinutes = clampEndOfDay(startMinutes, toMinutesSinceMidnightLocal(b.end_time));
-      return { startMinutes, endMinutes };
-    }),
+    busyBlocks: busyBlocksOnDate(busy ?? [], date),
     confirmedBookingsCountForDay: activeBookings.filter((b) => b.status === "confirmed").length,
     limits,
   });
@@ -215,6 +219,7 @@ export async function fetchOpenDatesForMonth(params: {
   dates: string[]; // "YYYY-MM-DD", every day in the target month, any order
   appointmentType: AppointmentTypeRow;
 }): Promise<string[]> {
+  await ensureFreshBusyBlocks();
   const supabase = getSupabaseClient();
   const { dates, appointmentType } = params;
   if (dates.length === 0) return [];
@@ -253,8 +258,9 @@ export async function fetchOpenDatesForMonth(params: {
     supabase
       .from("google_busy_blocks_cache")
       .select("start_time, end_time")
-      .gte("start_time", monthStartUtc)
-      .lt("start_time", monthEndUtc),
+      // Overlap, not "starts this month": a multi-day event blocks every day.
+      .lt("start_time", monthEndUtc)
+      .gt("end_time", monthStartUtc),
     supabase.from("scheduling_limits").select("*").single(),
   ]);
 
@@ -299,18 +305,18 @@ export async function fetchOpenDatesForMonth(params: {
     startTimeIntervalMinutes: limitsRow.start_time_interval_minutes,
   };
 
-  // Bucket month-wide bookings/busy-blocks by the business-local calendar
-  // date their start_time falls on — the exact inverse of the per-date
+  // Bucket month-wide bookings by the business-local calendar date their
+  // start_time falls on — the exact inverse of the per-date
   // businessDayUtcBounds filter the single-date version uses, so this
-  // produces the same per-day partition without a query per day.
+  // produces the same per-day partition without a query per day. Busy
+  // blocks are clipped per day instead (busyBlocksOnDate), since one
+  // Google event can span several days.
   const blockedByDate = groupBy(blocked ?? [], (b) => b.date);
   const bookingsByDate = groupBy(activeBookings, (b) => utcIsoToBusinessDate(b.start_time));
-  const busyByDate = groupBy(busy ?? [], (b) => utcIsoToBusinessDate(b.start_time));
 
   const openDates: string[] = [];
   for (const date of dates) {
     const dayBookings = bookingsByDate.get(date) ?? [];
-    const dayBusy = busyByDate.get(date) ?? [];
     const dayBlocked = blockedByDate.get(date) ?? [];
 
     const slots = computeOpenSlots({
@@ -333,11 +339,7 @@ export async function fetchOpenDatesForMonth(params: {
           bufferAfterMinutes: type?.buffer_after_minutes ?? 0,
         };
       }),
-      busyBlocks: dayBusy.map((b) => {
-        const startMinutes = toMinutesSinceMidnightLocal(b.start_time);
-        const endMinutes = clampEndOfDay(startMinutes, toMinutesSinceMidnightLocal(b.end_time));
-        return { startMinutes, endMinutes };
-      }),
+      busyBlocks: busyBlocksOnDate(busy ?? [], date),
       confirmedBookingsCountForDay: dayBookings.filter((b) => b.status === "confirmed").length,
       limits,
     });

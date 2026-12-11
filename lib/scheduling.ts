@@ -287,3 +287,29 @@ export function daysInMonth(year: number, month: number): string[] {
   }
   return days;
 }
+
+// The part of a Google busy block that falls on one business-local date, as
+// minutes since local midnight (end may be 1440). A multi-day event (a trip,
+// a vacation) blocks every day it covers, not just the day it starts on.
+// Returns null when the block doesn't touch the date.
+export function busyBlockOnDate(
+  block: { start_time: string; end_time: string },
+  date: string,
+): BusyBlock | null {
+  const startDate = utcIsoToBusinessDate(block.start_time);
+  const endDate = utcIsoToBusinessDate(block.end_time);
+  if (startDate > date || endDate < date) return null;
+  const startMinutes = startDate < date ? 0 : timeToMinutes(utcIsoToBusinessTime(block.start_time));
+  const endMinutes = endDate > date ? 24 * 60 : timeToMinutes(utcIsoToBusinessTime(block.end_time));
+  return endMinutes > startMinutes ? { startMinutes, endMinutes } : null;
+}
+
+// How old the Google busy-block cache may get before a booking-page read
+// refreshes it. Scheduled syncs on GitHub Actions run hours apart in
+// practice, so availability reads refresh the cache themselves.
+export const BUSY_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
+
+export function isBusyCacheStale(lastSyncedAt: string | null, now: Date = new Date()): boolean {
+  if (!lastSyncedAt) return true;
+  return now.getTime() - Date.parse(lastSyncedAt) > BUSY_CACHE_MAX_AGE_MS;
+}

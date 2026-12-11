@@ -2,6 +2,7 @@ import { google } from "googleapis";
 import { getSupabaseClient } from "@/lib/supabase";
 import { requireEnv } from "@/lib/env";
 import { oneRel } from "@/lib/relations";
+import { isBusyCacheStale } from "@/lib/scheduling";
 
 function getGoogleOAuthClient() {
   return new google.auth.OAuth2(
@@ -140,38 +141,58 @@ export async function pullBusyBlocks(): Promise<{ synced: boolean; count: number
   const calendar = google.calendar({ version: "v3", auth: client });
   const rangeStart = Date.now();
 
-  const busy: { start?: string | null; end?: string | null }[] = [];
+  // The chunks are independent, so query them in parallel — this also runs
+  // inline on booking-page reads (ensureFreshBusyBlocks), where latency shows.
+  const chunks: { timeMin: string; timeMax: string }[] = [];
   for (let offsetDays = 0; offsetDays < FREEBUSY_TOTAL_DAYS; offsetDays += FREEBUSY_CHUNK_DAYS) {
-    const chunkStart = new Date(rangeStart + offsetDays * 24 * 60 * 60 * 1000);
     const chunkEndDays = Math.min(offsetDays + FREEBUSY_CHUNK_DAYS, FREEBUSY_TOTAL_DAYS);
-    const chunkEnd = new Date(rangeStart + chunkEndDays * 24 * 60 * 60 * 1000);
-
-    const response = await calendar.freebusy.query({
-      requestBody: {
-        timeMin: chunkStart.toISOString(),
-        timeMax: chunkEnd.toISOString(),
-        items: [{ id: "primary" }],
-      },
+    chunks.push({
+      timeMin: new Date(rangeStart + offsetDays * 24 * 60 * 60 * 1000).toISOString(),
+      timeMax: new Date(rangeStart + chunkEndDays * 24 * 60 * 60 * 1000).toISOString(),
     });
-    busy.push(...(response.data.calendars?.primary?.busy ?? []));
   }
+  const responses = await Promise.all(
+    chunks.map((c) => calendar.freebusy.query({ requestBody: { ...c, items: [{ id: "primary" }] } })),
+  );
+  const busy = responses.flatMap((r) => r.data.calendars?.primary?.busy ?? []);
 
   const supabase = getSupabaseClient();
-  // Wholesale replace, never incremental — see the spec's rationale
-  // (a deleted calendar event must not leave a stale row behind).
-  const { error: deleteError } = await supabase.from("google_busy_blocks_cache").delete().gte("synced_at", "1970-01-01");
-  if (deleteError) throw deleteError;
-
-  if (busy.length > 0) {
-    const { error: insertError } = await supabase.from("google_busy_blocks_cache").insert(
-      busy
-        .filter((b): b is { start: string; end: string } => Boolean(b.start && b.end))
-        .map((b) => ({ start_time: b.start, end_time: b.end })),
-    );
+  // Wholesale replace, never incremental — see the spec's rationale (a
+  // deleted calendar event must not leave a stale row behind). Insert the
+  // new snapshot first, then delete older rows, so a booking-page read in
+  // between never sees an empty cache. Two overlapping syncs can leave both
+  // snapshots for a while, which only over-blocks until the next sync.
+  const stamp = new Date().toISOString();
+  const rows = busy
+    .filter((b): b is { start: string; end: string } => Boolean(b.start && b.end))
+    .map((b) => ({ start_time: b.start, end_time: b.end, synced_at: stamp }));
+  if (rows.length > 0) {
+    const { error: insertError } = await supabase.from("google_busy_blocks_cache").insert(rows);
     if (insertError) throw insertError;
   }
+  const { error: deleteError } = await supabase.from("google_busy_blocks_cache").delete().lt("synced_at", stamp);
+  if (deleteError) throw deleteError;
 
-  await supabase.from("google_calendar_sync").update({ last_synced_at: new Date().toISOString() }).eq("id", true);
+  await supabase.from("google_calendar_sync").update({ last_synced_at: stamp }).eq("id", true);
 
   return { synced: true, count: busy.length };
+}
+
+// Booking pages call this before reading the busy-block cache. GitHub's
+// scheduled sync runs hours apart in practice, so a stale cache is
+// refreshed inline. A failure only logs: availability still renders from
+// the last snapshot rather than erroring the booking page.
+export async function ensureFreshBusyBlocks(): Promise<void> {
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("google_calendar_sync")
+      .select("connected, last_synced_at")
+      .single();
+    if (error || !data?.connected) return;
+    if (!isBusyCacheStale(data.last_synced_at)) return;
+    await pullBusyBlocks();
+  } catch (err) {
+    console.error("Inline Google Calendar refresh failed (using cached busy blocks):", err);
+  }
 }
