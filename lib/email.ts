@@ -372,6 +372,60 @@ export async function sendInvoiceSentNotification(params: {
   }
 }
 
+// Direct (no-Stripe) invoice email. Lists only email-safe payment details
+// (lib/paymentSettings.ts's directMethodEmailLines) — bank routing/account
+// numbers live on the invoice page only.
+export async function sendDirectInvoiceEmail(params: {
+  clientName: string;
+  clientEmail: string;
+  invoiceUrl: string;
+  details: InvoiceEmailDetails;
+  methodLines: string[];
+  depositCents: number | null;
+  paidCents: number;
+  balanceCents: number;
+  updated: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { invoiceNumber, items, totalCents, dueDate, location } = params.details;
+  const balance = formatCents(params.balanceCents);
+  const details: { label: string; value: string }[] = [];
+  if (invoiceNumber) details.push({ label: "Invoice", value: invoiceNumber });
+  if (dueDate) details.push({ label: "Due", value: formatBusinessDate(dueDate) });
+  if (location) details.push({ label: "Location", value: location });
+  if (params.paidCents > 0) details.push({ label: "Paid so far", value: formatCents(params.paidCents) });
+  const depositOpen = params.depositCents !== null && params.paidCents < params.depositCents;
+  if (depositOpen) details.push({ label: "Deposit to reserve", value: formatCents(params.depositCents! - params.paidCents) });
+
+  return sendClientEmail({
+    to: params.clientEmail,
+    subject: `${params.updated ? "Updated invoice" : "Invoice"} from ${BUSINESS.name}${invoiceNumber ? ` (${invoiceNumber})` : ""} — ${formatCents(totalCents)}`,
+    content: {
+      preheader: `${balance} due${dueDate ? ` by ${formatBusinessDate(dueDate)}` : ""}.`,
+      eyebrow: "Invoice",
+      heading: params.updated ? "Your invoice was updated" : "Your invoice is ready",
+      greeting: `Hi ${firstName(params.clientName)},`,
+      intro: [
+        `Thank you for choosing ${BUSINESS.name} Photography. Your invoice is summarized below, with the ways you can pay.`,
+        ...(location
+          ? [depositOpen
+              ? "Your session dates will be confirmed as soon as your deposit arrives."
+              : "Your session dates will be confirmed as soon as payment arrives."]
+          : []),
+      ],
+      items: items.map((item) => ({ description: item.description, amount: formatCents(item.amountCents) })),
+      total: { label: "Balance due", amount: balance },
+      details,
+      button: { label: "View invoice & payment options", url: params.invoiceUrl },
+      outro: [
+        "How to pay:",
+        ...params.methodLines,
+        "We will never email you new bank details. If you get a message saying our account changed, call us before sending money.",
+        "Once your payment arrives you'll get a receipt. Questions? Just reply to this email.",
+      ],
+    },
+  });
+}
+
 // Sent once from the stripe-invoices webhook (lib/invoicesWebhook.ts) after
 // a paid invoice's booked line items have become real bookings — one email
 // covering every session, with one .ics invite holding all of them, rather
