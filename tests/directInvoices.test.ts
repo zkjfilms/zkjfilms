@@ -11,6 +11,7 @@ import {
   formInitialFromInvoice,
   invoicePageUrl,
   parseDirectOptions,
+  parseExportRange,
   parseLimitedEdit,
   parsePaymentReport,
   parseRecordPayment,
@@ -324,5 +325,19 @@ describe("dashboard helpers", () => {
       { id: "i2", clientName: "Jane", invoiceNumber: "ZKJ-0002", balanceCents: 7500, daysOverdue: 20 },
       { id: "i1", clientName: "Jane", invoiceNumber: "ZKJ-0001", balanceCents: 7500, daysOverdue: 9 },
     ]);
+  });
+});
+
+describe("parseExportRange", () => {
+  it("defaults to this calendar year through today", () => {
+    expect(parseExportRange({ from: null, to: null }, "2026-12-10")).toEqual({ from: "2026-01-01", to: "2026-12-10" });
+    expect(parseExportRange({ from: "", to: "" }, "2026-12-10")).toEqual({ from: "2026-01-01", to: "2026-12-10" });
+  });
+  it("accepts a valid range", () => {
+    expect(parseExportRange({ from: "2025-01-01", to: "2025-12-31" }, "2026-12-10")).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+  });
+  it("rejects bad or backwards dates", () => {
+    expect(parseExportRange({ from: "1/1/2026", to: null }, "2026-12-10")).toHaveProperty("error");
+    expect(parseExportRange({ from: "2026-12-01", to: "2026-11-01" }, "2026-12-10")).toHaveProperty("error");
   });
 });

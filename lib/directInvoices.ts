@@ -424,3 +424,14 @@ export function overdueDirectInvoices(
     .filter((r) => r.balanceCents > 0)
     .sort((a, b) => b.daysOverdue - a.daysOverdue);
 }
+
+export function parseExportRange(
+  p: { from: string | null; to: string | null },
+  today: string,
+): { from: string; to: string } | { error: string } {
+  const from = p.from || `${today.slice(0, 4)}-01-01`;
+  const to = p.to || today;
+  if (!DATE_RE.test(from) || !DATE_RE.test(to)) return { error: "Invalid date range." };
+  if (from > to) return { error: "The start date is after the end date." };
+  return { from, to };
+}

@@ -65,6 +65,31 @@ export default async function InvoicesPage() {
         paymentSetup={paymentSetupOf(settings)}
         today={today}
       />
+      <form
+        action="/api/admin/invoices/payments-export"
+        method="get"
+        className="mt-16 flex flex-wrap items-end gap-6 border-t border-border pt-8 text-sm"
+      >
+        <div>
+          <label htmlFor="export-from" className="block text-xs uppercase tracking-[0.15em] text-muted">From</label>
+          <input id="export-from" name="from" type="date" defaultValue={`${today.slice(0, 4)}-01-01`}
+            className="mt-2 border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent" />
+        </div>
+        <div>
+          <label htmlFor="export-to" className="block text-xs uppercase tracking-[0.15em] text-muted">To</label>
+          <input id="export-to" name="to" type="date" defaultValue={today}
+            className="mt-2 border-b border-border bg-transparent py-2 text-foreground outline-none focus:border-accent" />
+        </div>
+        <button
+          type="submit"
+          className="border border-foreground px-6 py-2 text-xs uppercase tracking-[0.2em] text-foreground transition-colors hover:bg-foreground hover:text-background"
+        >
+          Export payments (CSV)
+        </button>
+        <p className="w-full text-xs text-muted">
+          Direct-invoice payments only. Stripe payments are in Stripe&apos;s own reports.
+        </p>
+      </form>
     </div>
   );
 }
