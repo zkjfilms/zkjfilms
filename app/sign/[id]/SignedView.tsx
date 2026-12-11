@@ -3,7 +3,7 @@
 // forms (for the immediate post-submit transition), so both paths render
 // identically.
 
-import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
+import { formatSignedTimestamp } from "@/lib/format";
 
 export default function SignedView({
   contractText,
@@ -27,12 +27,7 @@ export default function SignedView({
         </p>
         <p className="mt-2 text-sm text-foreground">
           Signed by <strong>{signerName}</strong> on{" "}
-          {new Date(signedAt).toLocaleString("en-US", {
-            dateStyle: "long",
-            timeStyle: "short",
-            timeZone: BUSINESS_TIME_ZONE,
-            timeZoneName: "short",
-          })}
+          {formatSignedTimestamp(signedAt)}
         </p>
         <p className="mt-1 text-xs text-muted">Contract for {clientName}</p>
         {summary && <p className="mt-1 text-xs text-muted">A signed copy has been emailed to you.</p>}

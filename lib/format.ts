@@ -41,6 +41,21 @@ export function formatBusinessDateTime(iso: string): string {
   });
 }
 
+// "December 10, 2026 at 8:33 PM CST" — when a document was signed, shown on
+// the signed view and the signed PDF. Explicit fields, not dateStyle/
+// timeStyle: those can't be combined with timeZoneName and throw.
+export function formatSignedTimestamp(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(new Date(iso));
+}
+
 // For bare calendar dates ("YYYY-MM-DD", e.g. an invoice line item's
 // service date) — there's no instant to convert, so format in UTC, where
 // midnight-UTC parsing lands; any other zone could shift it a day back.

@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { BUSINESS_TIME_ZONE } from "../scheduling";
+import { formatSignedTimestamp } from "../format";
 import {
   splitTemplate,
   summarizeAnswers,
@@ -160,15 +160,7 @@ export async function renderSignedDocumentPdf(input: {
   }
   if (!sigDrawn) drawBlock("(signature on file)", { gap: 4 });
 
-  const signedStr = new Intl.DateTimeFormat("en-US", {
-    timeZone: BUSINESS_TIME_ZONE,
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  }).format(new Date(input.signedAt));
+  const signedStr = formatSignedTimestamp(input.signedAt);
 
   drawBlock(`Printed name: ${form.printedName}`);
   if (form.dob) drawBlock(`Date of birth: ${form.dob}`);
