@@ -34,7 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return Response.json({ error: "Invalid request." }, { status: 400 });
   }
   const body = raw as Record<string, unknown>;
-  const { amountCents, dueDate, includeSeries } = body;
+  const { amountCents, dueDate, includeSeries, provider } = body;
   if (typeof amountCents !== "number" || !Number.isInteger(amountCents) || amountCents <= 0) {
     return Response.json({ error: "Invalid invoice amount." }, { status: 400 });
   }
@@ -46,6 +46,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return Response.json({ error: "Invalid invoice due date." }, { status: 400 });
   }
   if (includeSeries !== undefined && typeof includeSeries !== "boolean") {
+    return Response.json({ error: "Invalid request." }, { status: 400 });
+  }
+
+  if (provider !== undefined && provider !== "stripe" && provider !== "direct") {
     return Response.json({ error: "Invalid request." }, { status: 400 });
   }
 
@@ -101,6 +105,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     clientPhone: booking.client_phone ?? null,
     amountCentsEach: amountCents,
     dueDate: (dueDate as string | null | undefined) ?? null,
+    provider: provider === "direct" ? "direct" : "stripe",
   });
   if (!result.ok) {
     return Response.json({ error: result.error }, { status: 502 });

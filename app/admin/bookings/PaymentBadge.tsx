@@ -1,4 +1,5 @@
 import { formatCents } from "@/lib/format";
+import { METHOD_LABELS } from "@/lib/directInvoices";
 import type { PaymentStatus } from "@/lib/adminBooking";
 
 const BADGE =
@@ -20,7 +21,9 @@ export function PaymentBadge({
     const parts = [
       payment.amountCents !== null ? `Paid ${formatCents(payment.amountCents)}` : "Paid",
     ];
-    if (payment.method) parts.push(capitalize(payment.method));
+    if (payment.method) {
+      parts.push((METHOD_LABELS as Record<string, string>)[payment.method] ?? capitalize(payment.method));
+    }
     if (payment.viaSeries) parts.push("(series)");
     return <span className={BADGE}>{parts.join(" · ")}</span>;
   }

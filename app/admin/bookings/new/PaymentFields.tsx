@@ -1,4 +1,7 @@
 import type { PaymentMethod } from "@/lib/adminBooking";
+import { RECORD_METHODS, METHOD_LABELS, type InvoiceProvider } from "@/lib/directInvoices";
+import type { PaymentSetup } from "@/lib/paymentSettings";
+import ProviderChoice from "../ProviderChoice";
 
 export type PaymentKind = "free" | "paid" | "invoice";
 export type PaymentState = {
@@ -6,6 +9,7 @@ export type PaymentState = {
   amount: string;
   method: PaymentMethod;
   dueDate: string;
+  provider: InvoiceProvider;
 };
 
 const LABEL = "block text-xs uppercase tracking-[0.15em] text-muted";
@@ -22,11 +26,13 @@ export default function PaymentFields({
   value,
   onChange,
   invoiceDisabledReason = null,
+  setup,
 }: {
   value: PaymentState;
   onChange: (next: PaymentState) => void;
   // Set when an invoice can't be sent (no client email); greys the option out.
   invoiceDisabledReason?: string | null;
+  setup: PaymentSetup;
 }) {
   const set = (patch: Partial<PaymentState>) => onChange({ ...value, ...patch });
   return (
@@ -81,10 +87,11 @@ export default function PaymentFields({
                 onChange={(e) => set({ method: e.target.value as PaymentMethod })}
                 className={FIELD}
               >
-                <option value="cash">Cash</option>
-                <option value="venmo">Venmo</option>
-                <option value="check">Check</option>
-                <option value="other">Other</option>
+                {RECORD_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {METHOD_LABELS[m]}
+                  </option>
+                ))}
               </select>
             </div>
           ) : (
@@ -101,6 +108,16 @@ export default function PaymentFields({
               />
             </div>
           )}
+        </div>
+      )}
+      {value.kind === "invoice" && (
+        <div className="mt-4">
+          <ProviderChoice
+            name="booking-invoice-provider"
+            value={value.provider}
+            onChange={(provider) => set({ provider })}
+            setup={setup}
+          />
         </div>
       )}
     </fieldset>

@@ -3,6 +3,8 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { getConfirmedBookingClients } from "@/lib/clientDirectory";
 import AdminBookingForm from "./AdminBookingForm";
 import { requireAdmin } from "@/lib/adminAccess";
+import { EMPTY_PAYMENT_SETTINGS, paymentSetupOf } from "@/lib/paymentSettings";
+import { getPaymentSettings } from "@/lib/paymentSettingsStore";
 import { isUuid } from "@/lib/relations";
 
 // robots noindex is inherited from app/admin/layout.tsx.
@@ -32,6 +34,12 @@ export default async function NewAdminBookingPage({
     .order("name");
   if (error) console.error("Supabase appointment types failed:", error);
   const clients = await getConfirmedBookingClients(supabase);
+  let paymentSettings = EMPTY_PAYMENT_SETTINGS;
+  try {
+    paymentSettings = await getPaymentSettings(supabase);
+  } catch (err) {
+    console.error("payment settings load failed:", err);
+  }
 
   // "Book" from Admin → Leads passes the lead's id (not their details) so
   // no personal data sits in the address bar or history.
@@ -71,6 +79,7 @@ export default async function NewAdminBookingPage({
         key={JSON.stringify(sp)}
         types={types ?? []}
         clients={clients}
+        paymentSetup={paymentSetupOf(paymentSettings)}
         initial={{
           date: first(sp.date),
           start: first(sp.start),

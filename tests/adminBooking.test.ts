@@ -116,6 +116,20 @@ describe("parseAdminBookingPayload", () => {
       force: true,
     });
   });
+  it("reads the invoice provider, defaulting to Stripe", () => {
+    const pay = (payment: Record<string, unknown>) =>
+      parseAdminBookingPayload({ ...valid, payment: { kind: "invoice", amountCents: 5000, dueDate: null, ...payment } });
+    expect(pay({ provider: "direct" })).toMatchObject({ payment: { kind: "invoice", provider: "direct" } });
+    expect(pay({})).toMatchObject({ payment: { kind: "invoice", provider: "stripe" } });
+    expect(pay({ provider: "paypal" })).toMatchObject({ payment: { kind: "invoice", provider: "stripe" } });
+  });
+  it("accepts Zelle and bank transfer as recorded methods", () => {
+    for (const method of ["zelle", "bank_transfer"]) {
+      expect(
+        parseAdminBookingPayload({ ...valid, payment: { kind: "paid", amountCents: 100, method } }),
+      ).toMatchObject({ payment: { kind: "paid", method } });
+    }
+  });
 });
 
 describe("parseAdminBookingUpdate", () => {

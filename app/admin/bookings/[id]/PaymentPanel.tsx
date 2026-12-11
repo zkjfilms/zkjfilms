@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PaymentMethod } from "@/lib/adminBooking";
+import { RECORD_METHODS, METHOD_LABELS, type InvoiceProvider } from "@/lib/directInvoices";
+import type { PaymentSetup } from "@/lib/paymentSettings";
+import ProviderChoice from "../ProviderChoice";
 import {
   BUTTON,
   FIELD,
@@ -20,6 +23,7 @@ export default function PaymentPanel({
   showInvoice,
   hasEmail,
   inSeries,
+  setup,
 }: {
   id: string;
   defaultCents: number | null;
@@ -28,12 +32,14 @@ export default function PaymentPanel({
   showInvoice: boolean; // unpaid and no open invoice
   hasEmail: boolean; // Stripe invoices go to the client's email
   inSeries: boolean;
+  setup: PaymentSetup;
 }) {
   const router = useRouter();
   const [payAmount, setPayAmount] = useState(centsToDollars(defaultCents));
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [invAmount, setInvAmount] = useState(centsToDollars(defaultCents));
   const [dueDate, setDueDate] = useState("");
+  const [provider, setProvider] = useState<InvoiceProvider>(setup.defaultProvider);
   const [includeSeries, setIncludeSeries] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -87,6 +93,7 @@ export default function PaymentPanel({
           amountCents,
           dueDate: dueDate || null,
           includeSeries: inSeries && includeSeries,
+          provider,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -134,10 +141,11 @@ export default function PaymentPanel({
                 onChange={(e) => setMethod(e.target.value as PaymentMethod)}
                 className={FIELD}
               >
-                <option value="cash">Cash</option>
-                <option value="venmo">Venmo</option>
-                <option value="check">Check</option>
-                <option value="other">Other</option>
+                {RECORD_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {METHOD_LABELS[m]}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -193,6 +201,7 @@ export default function PaymentPanel({
               />
             </div>
           </div>
+          <ProviderChoice name="detail-invoice-provider" value={provider} onChange={setProvider} setup={setup} />
           {inSeries && (
             <label className="flex items-center gap-2 text-sm text-foreground">
               <input

@@ -14,6 +14,7 @@ import { formatBusinessDate, formatDateOnly } from "@/lib/format";
 import type { DirectoryClient } from "@/lib/clientDirectory";
 import { capitalizeName } from "@/lib/names";
 import ClashWarnings, { type DateWarnings } from "./ClashWarnings";
+import type { PaymentSetup } from "@/lib/paymentSettings";
 import PaymentFields, { type PaymentState } from "./PaymentFields";
 
 type TypeOption = {
@@ -67,10 +68,12 @@ export default function AdminBookingForm({
   types,
   clients,
   initial,
+  paymentSetup,
 }: {
   types: TypeOption[];
   clients: DirectoryClient[];
   initial: Initial;
+  paymentSetup: PaymentSetup;
 }) {
   const router = useRouter();
   const initialType = types.find((t) => t.id === initial.type);
@@ -93,6 +96,7 @@ export default function AdminBookingForm({
     amount: centsToDollars(initialType?.price_cents),
     method: "cash",
     dueDate: "",
+    provider: paymentSetup.defaultProvider,
   });
   const [repeatOn, setRepeatOn] = useState(false);
   const [every, setEvery] = useState<RepeatInput["every"]>("weekly");
@@ -160,7 +164,7 @@ export default function AdminBookingForm({
     if (payment.kind === "paid")
       return { kind: "paid", amountCents, method: payment.method };
     if (!hasEmail) return "Add the client's email to send an invoice.";
-    return { kind: "invoice", amountCents, dueDate: payment.dueDate || null };
+    return { kind: "invoice", amountCents, dueDate: payment.dueDate || null, provider: payment.provider };
   }
 
   async function submit(force: boolean) {
@@ -237,7 +241,7 @@ export default function AdminBookingForm({
     setDate("");
     setStart("");
     setEnd("");
-    setPayment({ kind: "free", amount: "", method: "cash", dueDate: "" });
+    setPayment({ kind: "free", amount: "", method: "cash", dueDate: "", provider: paymentSetup.defaultProvider });
     setRepeatOn(false);
     setEvery("weekly");
     setCount(4);
@@ -467,6 +471,7 @@ export default function AdminBookingForm({
         value={payment}
         onChange={setPayment}
         invoiceDisabledReason={hasEmail ? null : "Needs the client's email"}
+        setup={paymentSetup}
       />
 
       <div>

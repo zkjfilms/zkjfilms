@@ -1,11 +1,14 @@
 import { EMAIL_REGEX } from "./scheduling";
 import { capitalizeName } from "./names";
+import { RECORD_METHODS, type InvoiceProvider, type RecordMethod } from "./directInvoices";
 
-export type PaymentMethod = "cash" | "venmo" | "check" | "other";
+// Same set as direct-invoice payments, so a booking marked paid by a direct
+// invoice (lib/invoiceBookings.ts recordBookingsPaid) is a valid method here.
+export type PaymentMethod = RecordMethod;
 export type PaymentInput =
   | { kind: "free" }
   | { kind: "paid"; amountCents: number; method: PaymentMethod }
-  | { kind: "invoice"; amountCents: number; dueDate: string | null };
+  | { kind: "invoice"; amountCents: number; dueDate: string | null; provider: InvoiceProvider };
 export type RepeatInput = {
   every: "weekly" | "every_2_weeks" | "monthly";
   count: number;
@@ -43,7 +46,7 @@ export type AdminBookingUpdate = {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
-const METHODS = ["cash", "venmo", "check", "other"];
+const METHODS: readonly string[] = RECORD_METHODS;
 const EVERY = ["weekly", "every_2_weeks", "monthly"];
 
 type Rec = Record<string, unknown>;
@@ -95,7 +98,7 @@ function parsePayment(v: unknown): PaymentInput | Err {
         return { error: "Invalid invoice due date." };
       dueDate = v.dueDate;
     }
-    return { kind: "invoice", amountCents: v.amountCents, dueDate };
+    return { kind: "invoice", amountCents: v.amountCents, dueDate, provider: v.provider === "direct" ? "direct" : "stripe" };
   }
   return { error: "Invalid payment." };
 }

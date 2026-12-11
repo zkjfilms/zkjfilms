@@ -148,6 +148,7 @@ export async function POST(request: Request) {
       clientPhone: payload.clientPhone,
       amountCentsEach: payload.payment.amountCents,
       dueDate: payload.payment.dueDate,
+      provider: payload.payment.provider,
     });
     if (result.ok) invoiceUrl = result.hostedInvoiceUrl;
     else invoiceError = result.error;

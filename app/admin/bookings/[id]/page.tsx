@@ -5,6 +5,8 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/seo";
 import { coveringInvoice, INVOICE_COVERAGE_SELECT, paymentStatus } from "@/lib/adminBooking";
 import { snapshotSchema, summarizeAnswers, type DocumentAnswers } from "@/lib/documents/schema";
+import { EMPTY_PAYMENT_SETTINGS, paymentSetupOf } from "@/lib/paymentSettings";
+import { getPaymentSettings } from "@/lib/paymentSettingsStore";
 import BookingDetail from "./BookingDetail";
 import DocumentPanel, { type PanelDocument } from "./DocumentPanel";
 import { requireAdmin } from "@/lib/adminAccess";
@@ -34,6 +36,12 @@ export default async function AdminBookingPage({
     .maybeSingle();
   if (error) console.error("Supabase booking load failed:", error);
   if (!row) notFound();
+  let paymentSettings = EMPTY_PAYMENT_SETTINGS;
+  try {
+    paymentSettings = await getPaymentSettings(supabase);
+  } catch (err) {
+    console.error("payment settings load failed:", err);
+  }
 
   const docFilter = row.series_id
     ? `booking_id.eq.${id},series_id.eq.${row.series_id}`
@@ -111,6 +119,7 @@ export default async function AdminBookingPage({
         siblings={siblingsRes.data ?? []}
         invoices={invoiceList}
         payment={paymentStatus(booking, covering)}
+        paymentSetup={paymentSetupOf(paymentSettings)}
         manageUrl={`${SITE_URL}/manage/${booking.booking_token}`}
         stripeUrl={
           booking.payment_intent_id

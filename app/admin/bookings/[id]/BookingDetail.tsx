@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { isPaidViaInvoice, type PaymentStatus } from "@/lib/adminBooking";
+import type { PaymentSetup } from "@/lib/paymentSettings";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { formatTimeRange } from "@/lib/format";
 import { AdminBadge, PaymentBadge, RepeatsBadge } from "../PaymentBadge";
@@ -29,6 +30,7 @@ export default function BookingDetail({
   siblings,
   invoices,
   payment,
+  paymentSetup,
   manageUrl,
   stripeUrl,
   documentPanel,
@@ -40,6 +42,7 @@ export default function BookingDetail({
   siblings: Sibling[];
   invoices: Invoice[];
   payment: PaymentStatus;
+  paymentSetup: PaymentSetup;
   manageUrl: string;
   stripeUrl: string | null;
   documentPanel?: ReactNode;
@@ -249,6 +252,7 @@ export default function BookingDetail({
             showInvoice={!paid && !hasOpenInvoice}
             hasEmail={hasEmail}
             inSeries={inSeries}
+            setup={paymentSetup}
           />
 
           <div className="flex flex-wrap items-center gap-6">

@@ -3,6 +3,10 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { createInvoice, voidInvoice } from "@/lib/invoices";
 import { sendInvoiceEmail, sendInvoiceSentNotification } from "@/lib/email";
 import { formatTimeRange } from "@/lib/format";
+import { addDaysToDate, DEFAULT_DUE_DAYS, type InvoiceProvider } from "@/lib/directInvoices";
+import { configuredMethods } from "@/lib/paymentSettings";
+import { getPaymentSettings } from "@/lib/paymentSettingsStore";
+import { createDirectInvoice, sendDirectInvoiceEmails, businessToday } from "@/lib/directInvoiceStore";
 import { SHARED_INVOICE_KEPT_OPEN, DIRECT_INVOICE_HAS_PAYMENTS } from "@/lib/adminBooking";
 
 // One Stripe invoice covering one or more admin-created bookings (a repeat
@@ -15,6 +19,7 @@ export async function invoiceAdminBookings(p: {
   clientPhone: string | null;
   amountCentsEach: number;
   dueDate: string | null;
+  provider: InvoiceProvider;
 }): Promise<{ ok: true; hostedInvoiceUrl: string } | { ok: false; error: string }> {
   try {
     if (p.bookings.length === 0) return { ok: false, error: "No bookings to invoice." };
@@ -22,6 +27,7 @@ export async function invoiceAdminBookings(p: {
       description: `${formatTimeRange(b.start_time, b.end_time)} — ${b.typeName}`,
       amountCents: p.amountCentsEach,
     }));
+    if (p.provider === "direct") return await invoiceBookingsDirect(p, lineItems);
 
     const created = await createInvoice({
       clientName: p.clientName,
@@ -108,6 +114,39 @@ export async function invoiceAdminBookings(p: {
     console.error("Admin booking invoice failed:", err);
     return { ok: false, error: "Failed to create the invoice." };
   }
+}
+
+// Direct (no-Stripe) version: same line items and bookings.invoice_id link,
+// so coverage, cancel-voiding and booking-paid recording keep working.
+// The sessions already exist, so the invoice carries no line_bookings.
+async function invoiceBookingsDirect(
+  p: Parameters<typeof invoiceAdminBookings>[0],
+  lineItems: { description: string; amountCents: number }[],
+): Promise<{ ok: true; hostedInvoiceUrl: string } | { ok: false; error: string }> {
+  const supabase = getSupabaseClient();
+  const settings = await getPaymentSettings(supabase);
+  const methods = configuredMethods(settings);
+  if (methods.length === 0) return { ok: false, error: "Set up a payment method in Payment details first." };
+  const created = await createDirectInvoice(supabase, {
+    clientName: p.clientName,
+    clientEmail: p.clientEmail,
+    clientPhone: p.clientPhone,
+    bookingId: p.bookings[0].id,
+    lineItems,
+    sourceLines: lineItems.map((i) => ({ description: i.description, date: null, amountCents: i.amountCents, booking: null })),
+    lineBookings: [],
+    bookingNotes: null,
+    location: null,
+    dueDate: p.dueDate ?? addDaysToDate(businessToday(), DEFAULT_DUE_DAYS),
+    methods,
+    depositCents: null,
+    autoReminders: true,
+    billedBookingIds: p.bookings.map((b) => b.id),
+  });
+  if (!created.ok) return { ok: false, error: created.error };
+  const sent = await sendDirectInvoiceEmails(created.invoice, settings, { updated: false });
+  if (!sent.clientOk) console.error(`Direct invoice ${created.invoice.id} email failed (invoice still created).`);
+  return { ok: true, hostedInvoiceUrl: created.invoice.hosted_invoice_url! };
 }
 
 // Voids each open invoice covering a just-canceled booking (its own
