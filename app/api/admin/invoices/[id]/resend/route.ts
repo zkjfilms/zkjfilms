@@ -2,6 +2,8 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { sendInvoiceEmail, sendInvoiceSentNotification } from "@/lib/email";
 import { getInvoiceEmailDetails } from "@/lib/invoices";
+import { loadDirectInvoice, sendDirectInvoiceEmails } from "@/lib/directInvoiceStore";
+import { getPaymentSettings } from "@/lib/paymentSettingsStore";
 
 // Re-sends our own branded invoice email using the hosted_invoice_url
 // already stored on the row; the itemized summary is read back from Stripe
@@ -19,7 +21,7 @@ export async function POST(
   const supabase = getSupabaseClient();
   const { data: invoice, error } = await supabase
     .from("invoices")
-    .select("client_name, client_email, hosted_invoice_url, status, stripe_invoice_id")
+    .select("client_name, client_email, hosted_invoice_url, status, stripe_invoice_id, payment_provider")
     .eq("id", id)
     .maybeSingle();
 
@@ -32,6 +34,19 @@ export async function POST(
   }
   if (invoice.status !== "open") {
     return Response.json({ error: "Only an open invoice can be resent." }, { status: 409 });
+  }
+
+  if (invoice.payment_provider === "direct") {
+    try {
+      const inv = await loadDirectInvoice(supabase, id);
+      if (!inv) return Response.json({ error: "Invoice not found." }, { status: 404 });
+      const sent = await sendDirectInvoiceEmails(inv, await getPaymentSettings(supabase), { updated: false });
+      if (!sent.clientOk) return Response.json({ error: "Failed to send email." }, { status: 502 });
+      return Response.json({ ok: true });
+    } catch (err) {
+      console.error("direct invoice resend failed:", err);
+      return Response.json({ error: "Something went wrong." }, { status: 500 });
+    }
   }
 
   let details: Awaited<ReturnType<typeof getInvoiceEmailDetails>>;

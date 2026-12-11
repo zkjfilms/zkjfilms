@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { voidInvoice } from "@/lib/invoices";
+import { voidDirectInvoice } from "@/lib/directInvoiceStore";
 
 // No local status write here — the existing invoice.voided webhook
 // listener (lib/invoicesWebhook.ts, wired up in Task 3) is what flips
@@ -20,7 +21,7 @@ export async function POST(
   const supabase = getSupabaseClient();
   const { data: invoice, error } = await supabase
     .from("invoices")
-    .select("id, stripe_invoice_id, status")
+    .select("id, stripe_invoice_id, status, payment_provider")
     .eq("id", id)
     .maybeSingle();
 
@@ -30,6 +31,11 @@ export async function POST(
   }
   if (!invoice) {
     return Response.json({ error: "Invoice not found." }, { status: 404 });
+  }
+  if (invoice.payment_provider === "direct") {
+    const result = await voidDirectInvoice(supabase, id);
+    if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+    return Response.json({ ok: true });
   }
   if (invoice.status !== "draft" && invoice.status !== "open") {
     return Response.json({ error: "Only a draft or open invoice can be voided." }, { status: 409 });

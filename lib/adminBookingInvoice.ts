@@ -3,7 +3,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { createInvoice, voidInvoice } from "@/lib/invoices";
 import { sendInvoiceEmail, sendInvoiceSentNotification } from "@/lib/email";
 import { formatTimeRange } from "@/lib/format";
-import { SHARED_INVOICE_KEPT_OPEN } from "@/lib/adminBooking";
+import { SHARED_INVOICE_KEPT_OPEN, DIRECT_INVOICE_HAS_PAYMENTS } from "@/lib/adminBooking";
 
 // One Stripe invoice covering one or more admin-created bookings (a repeat
 // series gets a single invoice with a line item per session). Shared by the
@@ -131,7 +131,7 @@ export async function voidOpenInvoicesForBooking(
       .maybeSingle();
     if (rowError) throw rowError;
     const ownId = (row?.invoice_id as string | null | undefined) ?? null;
-    let query = supabase.from("invoices").select("id, stripe_invoice_id").eq("status", "open");
+    let query = supabase.from("invoices").select("id, stripe_invoice_id, payment_provider").eq("status", "open");
     query = ownId
       ? query.or(`id.eq.${ownId},booking_id.eq.${bookingId}`)
       : query.eq("booking_id", bookingId);
@@ -150,6 +150,31 @@ export async function voidOpenInvoicesForBooking(
       }
       if ((count ?? 0) > 0) {
         errors.push(SHARED_INVOICE_KEPT_OPEN);
+        continue;
+      }
+      if (inv.payment_provider === "direct") {
+        const { count: paymentCount, error: paymentsError } = await supabase
+          .from("invoice_payments")
+          .select("id", { count: "exact", head: true })
+          .eq("invoice_id", inv.id);
+        if (paymentsError) {
+          console.error(`Payments check failed for invoice ${inv.id}:`, paymentsError);
+          errors.push("Couldn't check the invoice's payments; it was left open.");
+          continue;
+        }
+        if ((paymentCount ?? 0) > 0) {
+          errors.push(DIRECT_INVOICE_HAS_PAYMENTS);
+          continue;
+        }
+        const { error: voidError } = await supabase
+          .from("invoices")
+          .update({ status: "void" })
+          .eq("id", inv.id)
+          .eq("status", "open");
+        if (voidError) {
+          console.error(`Direct invoice void failed for ${inv.id}:`, voidError);
+          errors.push("Failed to void the invoice.");
+        }
         continue;
       }
       try {

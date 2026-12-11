@@ -10,13 +10,19 @@ import {
   shouldBookLines,
   pendingFromDirectInvoice,
   METHOD_LABELS,
+  canVoidDirect,
+  directEditMode,
+  parseLimitedEdit,
+  parseDirectOptions,
+  type DirectEditMode,
   type DirectMethod,
   type DirectSummary,
   type LineBookingInput,
   type RecordMethod,
   type SourceLine,
 } from "@/lib/directInvoices";
-import { directMethodEmailLines, type PaymentSettings } from "@/lib/paymentSettings";
+import { configuredMethods, directMethodEmailLines, type PaymentSettings } from "@/lib/paymentSettings";
+import { parseCreatePayload, prepareLineItems } from "@/lib/invoicePayload";
 import { sendDirectInvoiceEmail, sendInvoiceSentNotification, sendInvoicePaymentReceiptEmail } from "@/lib/email";
 import { bookInvoiceLines, recordBookingsPaid, clearBookingsPaid } from "@/lib/invoiceBookings";
 import { STUDIO_ADDRESS } from "@/lib/seo";
@@ -381,4 +387,106 @@ export async function undoDirectPayment(
   }
   // Sessions already booked stay booked (line_bookings_booked_at stays set).
   return { ok: true, summary: summarizeDirectInvoice({ status, totalCents, paidCents, dueDate: inv.due_date, today: businessToday() }) };
+}
+
+export async function voidDirectInvoice(supabase: SupabaseClient, id: string): Promise<StoreResult<object>> {
+  const inv = await loadDirectInvoice(supabase, id);
+  if (!inv) return { ok: false, status: 404, error: "Invoice not found." };
+  const check = canVoidDirect({ status: inv.status, paymentCount: inv.invoice_payments.length });
+  if (!check.ok) return { ok: false, status: 409, error: check.error };
+  const { error } = await supabase.from("invoices").update({ status: "void" }).eq("id", id).eq("status", "open");
+  if (error) {
+    console.error("direct invoice void failed:", error);
+    return { ok: false, status: 500, error: "Couldn't void the invoice." };
+  }
+  await supabase.from("invoice_payment_reports").update({ resolved_at: new Date().toISOString() })
+    .eq("invoice_id", id).is("resolved_at", null);
+  return { ok: true };
+}
+
+// body.full === true → full edit (same shape as create, plus `sendUpdate`);
+// otherwise a limited edit of dueDate / methods / autoReminders.
+export async function editDirectInvoice(
+  supabase: SupabaseClient,
+  id: string,
+  body: unknown,
+  settings: PaymentSettings,
+): Promise<StoreResult<{ invoice: DirectInvoiceRow; mode: DirectEditMode }>> {
+  const inv = await loadDirectInvoice(supabase, id);
+  if (!inv) return { ok: false, status: 404, error: "Invoice not found." };
+  if (inv.status !== "open") return { ok: false, status: 409, error: "Only an open invoice can be edited." };
+  const configured = configuredMethods(settings);
+  const wantsFull = typeof body === "object" && body !== null && (body as Record<string, unknown>).full === true;
+  const mode = directEditMode({ paymentCount: inv.invoice_payments.length, lineBookingsBookedAt: inv.line_bookings_booked_at });
+
+  if (!wantsFull) {
+    const edit = parseLimitedEdit(body, configured);
+    if ("error" in edit) return { ok: false, status: 400, error: edit.error };
+    const { error } = await supabase
+      .from("invoices")
+      .update({
+        ...(edit.dueDate !== undefined ? { due_date: edit.dueDate } : {}),
+        ...(edit.methods !== undefined ? { payment_methods: edit.methods } : {}),
+        ...(edit.autoReminders !== undefined ? { auto_reminders: edit.autoReminders } : {}),
+      })
+      .eq("id", id);
+    if (error) {
+      console.error("direct invoice limited edit failed:", error);
+      return { ok: false, status: 500, error: "Couldn't save the change." };
+    }
+    // A new due date restarts the reminder schedule.
+    if (edit.dueDate !== undefined && edit.dueDate !== inv.due_date) {
+      await supabase.from("invoice_reminders").delete().eq("invoice_id", id);
+    }
+    return { ok: true, invoice: (await loadDirectInvoice(supabase, id))!, mode: "limited" };
+  }
+
+  if (mode !== "full") {
+    return { ok: false, status: 409, error: "This invoice has payments or booked sessions — only the due date, payment methods and reminders can change." };
+  }
+  const payload = parseCreatePayload(body);
+  if (!payload || payload.provider !== "direct") return { ok: false, status: 400, error: "Invalid invoice." };
+  const prepared = await prepareLineItems(supabase, payload);
+  if (!prepared.ok) return { ok: false, status: prepared.status, error: prepared.error };
+  const totalCents = prepared.lineItems.reduce((s, i) => s + i.amountCents, 0);
+  const options = parseDirectOptions(payload.direct, totalCents, configured);
+  if ("error" in options) return { ok: false, status: 400, error: options.error };
+
+  const { error: updateError } = await supabase
+    .from("invoices")
+    .update({
+      client_name: payload.clientName,
+      client_email: payload.clientEmail,
+      client_phone: payload.clientPhone,
+      booking_id: payload.bookingId,
+      due_date: payload.dueDate ?? inv.due_date,
+      payment_methods: options.methods,
+      deposit_cents: options.depositCents,
+      auto_reminders: options.autoReminders,
+      line_bookings: prepared.lineBookings,
+      source_lines: payload.lineItems,
+      booking_notes: payload.bookingNotes,
+      location: prepared.lineBookings.length > 0 ? (payload.location ?? STUDIO_ADDRESS) : null,
+    })
+    .eq("id", id);
+  if (updateError) {
+    console.error("direct invoice edit failed:", updateError);
+    return { ok: false, status: 500, error: "Couldn't save the invoice." };
+  }
+  await supabase.from("invoice_line_items").delete().eq("invoice_id", id);
+  const { error: itemsError } = await supabase.from("invoice_line_items").insert(
+    prepared.lineItems.map((item, index) => ({ invoice_id: id, description: item.description.trim(), amount_cents: item.amountCents, sort_order: index })),
+  );
+  if (itemsError) {
+    console.error("direct invoice line items replace failed:", itemsError);
+    return { ok: false, status: 500, error: "Saved the invoice, but its line items failed — open it and save again." };
+  }
+  if ((payload.dueDate ?? inv.due_date) !== inv.due_date) {
+    await supabase.from("invoice_reminders").delete().eq("invoice_id", id);
+  }
+  const updated = (await loadDirectInvoice(supabase, id))!;
+  if ((body as Record<string, unknown>).sendUpdate === true) {
+    await sendDirectInvoiceEmails(updated, settings, { updated: true });
+  }
+  return { ok: true, invoice: updated, mode: "full" };
 }

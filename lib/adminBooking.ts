@@ -273,7 +273,12 @@ export function paymentStatus(
 // Cancel note when a canceled booking's invoice still bills other
 // confirmed sessions and so was left open.
 export const SHARED_INVOICE_KEPT_OPEN =
-  "Invoice still open for the other sessions — adjust it in Stripe if needed.";
+  "Invoice still open for the other sessions — adjust it if needed.";
+
+// Cancel note when the canceled booking's direct invoice already has
+// payments recorded: it's left open for the owner to settle (refund or keep).
+export const DIRECT_INVOICE_HAS_PAYMENTS =
+  "Invoice has payments recorded, so it was left open — refund the client directly if needed, then void it.";
 
 // Spreads an invoice's paid total across exactly the bookings it billed,
 // ordered by start_time, with any remainder on the first.
