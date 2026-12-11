@@ -1,4 +1,5 @@
 import { sendDueSessionReminders } from "@/lib/sessionReminders";
+import { sendDueGalleryExpiryReminders } from "@/lib/galleryExpiryReminders";
 
 export async function GET(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
@@ -9,7 +10,16 @@ export async function GET(request: Request) {
 
   try {
     const result = await sendDueSessionReminders();
-    return Response.json(result);
+    // Gallery expiry reminders ride along on this job (same cadence, same
+    // claim-then-send pattern); a failure there must not mask the above.
+    let galleries: { sent: number; failed: number } | { error: string };
+    try {
+      galleries = await sendDueGalleryExpiryReminders();
+    } catch (err) {
+      console.error("Gallery expiry reminders failed:", err);
+      galleries = { error: "Failed." };
+    }
+    return Response.json({ ...result, galleries });
   } catch (err) {
     console.error("Session reminder cron failed:", err);
     return Response.json({ error: "Failed." }, { status: 500 });

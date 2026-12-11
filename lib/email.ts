@@ -239,6 +239,35 @@ export async function sendGalleryReadyEmail(params: {
   });
 }
 
+// Sent by the send-session-reminders cron about a week before a delivered
+// gallery expires (lib/galleryExpiryReminders.ts). No password here: the
+// client already has it from the gallery-ready email.
+export async function sendGalleryExpiringEmail(params: {
+  clientEmail: string;
+  clientName: string;
+  galleryTitle: string;
+  galleryUrl: string;
+  expiresAt: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const until = formatBusinessDate(params.expiresAt);
+  return sendClientEmail({
+    to: params.clientEmail,
+    subject: `${params.galleryTitle} is available until ${until}`,
+    content: {
+      preheader: `Download your photos before ${until}.`,
+      eyebrow: "Your gallery",
+      heading: "Your gallery expires soon",
+      greeting: `Hi ${firstName(params.clientName)},`,
+      intro: [
+        `Just a heads-up: ${params.galleryTitle} will be available until ${until}. After that the link stops working.`,
+        "If you haven't already, download your favorites before then. Your password and PIN are in the email you got when the gallery was ready.",
+      ],
+      button: { label: "Open your gallery", url: params.galleryUrl },
+      outro: ["Need more time or lost your password? Just reply to this email."],
+    },
+  });
+}
+
 // Sent by the send-session-reminders cron
 // (app/api/cron/send-session-reminders/route.ts) 2 days before a
 // confirmed booking. Same shape as sendGalleryReadyEmail: the caller

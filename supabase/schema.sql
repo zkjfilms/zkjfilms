@@ -1101,3 +1101,9 @@ alter table bookings add constraint bookings_payment_method_check
   check (payment_method in ('stripe', 'cash', 'venmo', 'check', 'other', 'zelle', 'bank_transfer'));
 
 notify pgrst, 'reload schema';
+
+-- Gallery expiry reminder (2026-12-11): one email to the client about a
+-- week before their gallery expires. Cleared when the expiry date changes.
+alter table galleries add column if not exists expiry_reminder_sent_at timestamptz;
+
+notify pgrst, 'reload schema';

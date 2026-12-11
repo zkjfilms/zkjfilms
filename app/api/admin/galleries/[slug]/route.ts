@@ -49,6 +49,8 @@ export async function PATCH(request: Request, { params }: Params) {
       return Response.json({ error: "Invalid expiry date." }, { status: 400 });
     }
     update.expires_at = b.expiresOn === null ? null : businessLocalToUtcIso(b.expiresOn as string, "23:59");
+    // A new expiry date earns a new heads-up email (lib/galleryExpiryReminders.ts).
+    update.expiry_reminder_sent_at = null;
   }
   if ("archived" in b) {
     if (typeof b.archived !== "boolean") return Response.json({ error: "Invalid request." }, { status: 400 });
