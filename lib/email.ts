@@ -852,6 +852,62 @@ export async function sendInvoicePaymentReceiptEmail(params: {
   });
 }
 
+// Automatic reminder for an unpaid direct invoice (lib/invoiceReminders.ts).
+// Like the invoice email, it lists only email-safe payment details.
+export async function sendInvoiceReminderEmail(params: {
+  clientName: string;
+  clientEmail: string;
+  invoiceNumber: string;
+  kind: "before_due" | "overdue_1" | "overdue_7";
+  balanceCents: number;
+  dueDate: string; // YYYY-MM-DD
+  invoiceUrl: string;
+  methodLines: string[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const n = params.invoiceNumber;
+  const balance = formatCents(params.balanceCents);
+  const due = formatDateOnly(params.dueDate);
+  const copy = {
+    before_due: {
+      subject: `Reminder: invoice ${n} is due ${due}`,
+      heading: "A friendly reminder",
+      intro: `Just a heads-up that invoice ${n} (${balance}) is due on ${due}.`,
+    },
+    overdue_1: {
+      subject: `Invoice ${n} is past due`,
+      heading: "Your invoice is past due",
+      intro: `Invoice ${n} was due on ${due}, and ${balance} is still outstanding.`,
+    },
+    overdue_7: {
+      subject: `Final reminder: invoice ${n}`,
+      heading: "Final reminder",
+      intro: `Invoice ${n} was due on ${due}, and ${balance} is still outstanding. Please send payment as soon as you can, or reply if something has come up.`,
+    },
+  }[params.kind];
+  return sendClientEmail({
+    to: params.clientEmail,
+    subject: copy.subject,
+    content: {
+      preheader: `${balance} outstanding.`,
+      eyebrow: "Invoice reminder",
+      heading: copy.heading,
+      greeting: `Hi ${firstName(params.clientName)},`,
+      intro: [copy.intro],
+      details: [
+        { label: "Invoice", value: n },
+        { label: "Due", value: due },
+        { label: "Balance due", value: balance },
+      ],
+      button: { label: "View invoice & payment options", url: params.invoiceUrl },
+      outro: [
+        "How to pay:",
+        ...params.methodLines,
+        "Already sent it? Thank you — tap “I've sent payment” on the invoice page so we know to look for it, or just reply to this email.",
+      ],
+    },
+  });
+}
+
 // Short plain notification to the owner (payment reports, reminder copies).
 export async function sendOwnerNote(params: {
   subject: string;

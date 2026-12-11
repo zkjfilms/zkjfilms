@@ -3,6 +3,7 @@
 // lib/directInvoiceStore.ts.
 import { formatCents } from "@/lib/format";
 import { SITE_URL } from "@/lib/seo";
+import { utcIsoToBusinessDate } from "@/lib/scheduling";
 
 export const DIRECT_METHODS = ["zelle", "venmo", "check", "bank_transfer"] as const;
 export type DirectMethod = (typeof DIRECT_METHODS)[number];
@@ -355,4 +356,23 @@ export function formInitialFromInvoice(
     depositCents: duplicate ? null : inv.deposit_cents,
     autoReminders: inv.auto_reminders ?? true,
   };
+}
+
+export function reminderForInvoice(p: {
+  dueDate: string | null;
+  createdAt: string; // ISO instant
+  today: string;
+  totalCents: number;
+  paidCents: number;
+  sent: ReminderKind[];
+  openReports: number;
+}): ReminderKind | null {
+  if (!p.dueDate || p.totalCents - p.paidCents <= 0) return null;
+  return pickReminder({
+    dueDate: p.dueDate,
+    today: p.today,
+    createdOn: utcIsoToBusinessDate(p.createdAt),
+    sent: p.sent,
+    paused: p.openReports > 0,
+  });
 }

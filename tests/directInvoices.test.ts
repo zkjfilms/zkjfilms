@@ -14,10 +14,12 @@ import {
   paymentsCsv,
   pendingFromDirectInvoice,
   pickReminder,
+  reminderForInvoice,
   shouldBookLines,
   sumCents,
   summarizeDirectInvoice,
   type DirectMethod,
+  type ReminderKind,
 } from "@/lib/directInvoices";
 
 const TODAY = "2026-12-10";
@@ -257,5 +259,31 @@ describe("formInitialFromInvoice", () => {
 
   it("drops methods that are no longer set up", () => {
     expect(formInitialFromInvoice(inv, "edit", ["zelle"]).methods).toEqual(["zelle"]);
+  });
+});
+
+describe("reminderForInvoice", () => {
+  const base = {
+    dueDate: "2026-12-20" as string | null,
+    createdAt: "2026-12-01T18:00:00Z",
+    today: "2026-12-21",
+    totalCents: 10000,
+    paidCents: 0,
+    sent: [] as ReminderKind[],
+    openReports: 0,
+  };
+  it("picks the reminder that's due", () => {
+    expect(reminderForInvoice(base)).toBe("overdue_1");
+  });
+  it("sends nothing without a due date or a balance", () => {
+    expect(reminderForInvoice({ ...base, dueDate: null })).toBeNull();
+    expect(reminderForInvoice({ ...base, paidCents: 10000 })).toBeNull();
+  });
+  it("pauses while a client payment report is open", () => {
+    expect(reminderForInvoice({ ...base, openReports: 1 })).toBeNull();
+  });
+  it("uses the business-time creation date", () => {
+    // 03:00 UTC on Dec 18 is still Dec 17 in Chicago — the before_due day itself.
+    expect(reminderForInvoice({ ...base, today: "2026-12-17", createdAt: "2026-12-18T03:00:00Z" })).toBe("before_due");
   });
 });
