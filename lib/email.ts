@@ -851,3 +851,30 @@ export async function sendInvoicePaymentReceiptEmail(params: {
     },
   });
 }
+
+// Short plain notification to the owner (payment reports, reminder copies).
+export async function sendOwnerNote(params: {
+  subject: string;
+  lines: string[];
+  link?: { label: string; url: string };
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return { ok: false, error: "RESEND_API_KEY is not set." };
+  const resend = new Resend(apiKey);
+  const textLines = [...params.lines, ...(params.link ? ["", `${params.link.label}:`, params.link.url] : [])];
+  try {
+    const { error } = await resend.emails.send({
+      from: FROM_ADDRESS,
+      to: [BUSINESS.email],
+      subject: params.subject,
+      text: textLines.join("\n"),
+      html:
+        params.lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("") +
+        (params.link ? `<p><a href="${escapeHtml(params.link.url)}">${escapeHtml(params.link.label)}</a></p>` : ""),
+    });
+    if (error) return { ok: false, error: error.message ?? "Resend error." };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Unknown error." };
+  }
+}
