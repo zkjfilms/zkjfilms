@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import type { AppointmentType } from "@/app/admin/appointment-types/AppointmentTypeList";
 import { addMinutesToTime, businessLocalToUtcIso, utcIsoToBusinessDate } from "@/lib/scheduling";
 import { STUDIO_ADDRESS } from "@/lib/seo";
-import type { DirectMethod, InvoiceProvider, SourceLine } from "@/lib/directInvoices";
+import type { InvoiceFormInitial, SourceLine } from "@/lib/directInvoices";
+export type { InvoiceFormInitial };
 import type { PaymentSetup } from "@/lib/paymentSettings";
 import DirectInvoiceFields, { initialDirectFields, type DirectFieldsState } from "./DirectInvoiceFields";
 
@@ -29,21 +30,6 @@ const EMPTY_LINE_ITEM: LineItem = { date: "", startTime: "", appointmentTypeId: 
 const MAX_LINE_BOOKINGS = 10;
 
 type BookingMode = "none" | "existing";
-
-export type InvoiceFormInitial = {
-  provider: InvoiceProvider;
-  clientName: string;
-  clientEmail: string;
-  clientPhone: string;
-  bookingId: string | null;
-  lines: SourceLine[];
-  dueDate: string;
-  location: string;
-  notes: string;
-  methods: DirectMethod[];
-  depositCents: number | null;
-  autoReminders: boolean;
-};
 
 function sourceLineToFormLine(l: SourceLine): LineItem {
   return {

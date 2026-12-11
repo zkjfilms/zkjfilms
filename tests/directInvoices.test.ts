@@ -4,6 +4,8 @@ import {
   bookingThresholdReached,
   canVoidDirect,
   directEditMode,
+  directStatusLabel,
+  formInitialFromInvoice,
   invoicePageUrl,
   parseDirectOptions,
   parseLimitedEdit,
@@ -15,6 +17,7 @@ import {
   shouldBookLines,
   sumCents,
   summarizeDirectInvoice,
+  type DirectMethod,
 } from "@/lib/directInvoices";
 
 const TODAY = "2026-12-10";
@@ -180,5 +183,79 @@ describe("urls and pending bookings", () => {
         "Studio",
       ),
     ).toEqual([{ appointmentTypeId: "t1", date: "2026-12-20", startTime: "10:00", clientPhone: "", notes: "bring props", location: "Studio" }]);
+  });
+});
+
+describe("directStatusLabel", () => {
+  const s = { paidCents: 0, balanceCents: 0, overdue: false };
+  it("labels each state", () => {
+    expect(directStatusLabel({ ...s, status: "void" })).toBe("Void");
+    expect(directStatusLabel({ ...s, status: "paid" })).toBe("Paid");
+    expect(directStatusLabel({ ...s, status: "open", balanceCents: 120000 })).toBe("Open");
+    expect(directStatusLabel({ ...s, status: "partial", paidCents: 60000, balanceCents: 60000 })).toBe("Partial · $600.00 due");
+    expect(directStatusLabel({ ...s, status: "partial", paidCents: 60000, balanceCents: 60000, overdue: true })).toBe(
+      "Overdue · $600.00 due",
+    );
+    expect(directStatusLabel({ ...s, status: "open", balanceCents: 120000, overdue: true })).toBe("Overdue · $1,200.00 due");
+  });
+});
+
+describe("formInitialFromInvoice", () => {
+  const inv = {
+    payment_provider: "direct" as const,
+    client_name: "Jane Smith",
+    client_email: "jane@example.com",
+    client_phone: "9015550100",
+    booking_id: "b1",
+    due_date: "2027-01-09",
+    location: "Studio",
+    booking_notes: "Bring props",
+    payment_methods: ["zelle", "venmo"] as DirectMethod[],
+    deposit_cents: 20000,
+    auto_reminders: false,
+    source_lines: [
+      {
+        description: "Portraits",
+        date: "2027-01-02",
+        amountCents: 50000,
+        booking: { appointmentTypeId: "t1", date: "2027-01-02", startTime: "10:00" },
+      },
+    ],
+    invoice_line_items: [{ description: "Jan 2 — Portraits", amount_cents: 50000, sort_order: 0 }],
+  };
+
+  it("edit keeps everything", () => {
+    expect(formInitialFromInvoice(inv, "edit", ["zelle", "venmo"])).toEqual({
+      provider: "direct",
+      clientName: "Jane Smith",
+      clientEmail: "jane@example.com",
+      clientPhone: "9015550100",
+      bookingId: "b1",
+      lines: inv.source_lines,
+      dueDate: "2027-01-09",
+      location: "Studio",
+      notes: "Bring props",
+      methods: ["zelle", "venmo"],
+      depositCents: 20000,
+      autoReminders: false,
+    });
+  });
+
+  it("duplicate drops dates, bookings, the linked booking and the deposit", () => {
+    const d = formInitialFromInvoice(inv, "duplicate", ["zelle", "venmo"]);
+    expect(d.lines).toEqual([{ description: "Portraits", date: null, amountCents: 50000, booking: null }]);
+    expect(d).toMatchObject({ bookingId: null, dueDate: "", location: "", notes: "", depositCents: null, clientName: "Jane Smith" });
+  });
+
+  it("falls back to stored line items (Stripe rows) and to the configured methods", () => {
+    const stripe = { ...inv, payment_provider: "stripe" as const, source_lines: null, payment_methods: null };
+    const d = formInitialFromInvoice(stripe, "duplicate", ["zelle"]);
+    expect(d.provider).toBe("stripe");
+    expect(d.lines).toEqual([{ description: "Jan 2 — Portraits", date: null, amountCents: 50000, booking: null }]);
+    expect(d.methods).toEqual(["zelle"]);
+  });
+
+  it("drops methods that are no longer set up", () => {
+    expect(formInitialFromInvoice(inv, "edit", ["zelle"]).methods).toEqual(["zelle"]);
   });
 });

@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import InvoiceList from "./InvoiceList";
 import { requireAdmin } from "@/lib/adminAccess";
+import { getPaymentSettings } from "@/lib/paymentSettingsStore";
+import { EMPTY_PAYMENT_SETTINGS, paymentSetupOf } from "@/lib/paymentSettings";
+import { businessToday } from "@/lib/directInvoiceStore";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Invoices" };
@@ -19,7 +22,7 @@ export default async function InvoicesPage() {
   ] = await Promise.all([
     supabase
       .from("invoices")
-      .select("*, invoice_line_items(*)")
+      .select("*, invoice_line_items(*), invoice_payments(*), invoice_payment_reports(*), invoice_reminders(*)")
       .order("created_at", { ascending: false }),
     supabase.from("appointment_types").select("*").order("sort_order", { ascending: true }),
     supabase
@@ -40,6 +43,15 @@ export default async function InvoicesPage() {
     console.error("bookings list failed:", bookingsError);
   }
 
+  // Only the derived PaymentSetup goes to the client, never the numbers.
+  let settings = EMPTY_PAYMENT_SETTINGS;
+  try {
+    settings = await getPaymentSettings(supabase);
+  } catch (err) {
+    console.error("payment settings load failed:", err);
+  }
+  const today = businessToday();
+
   return (
     <div className="mx-auto w-full max-w-4xl px-6 py-16 sm:px-10">
       <div className="mb-10">
@@ -50,6 +62,8 @@ export default async function InvoicesPage() {
         initialInvoices={invoices ?? []}
         appointmentTypes={appointmentTypes ?? []}
         bookings={bookings ?? []}
+        paymentSetup={paymentSetupOf(settings)}
+        today={today}
       />
     </div>
   );

@@ -277,3 +277,82 @@ export function pendingFromDirectInvoice(
     location: inv.location ?? fallbackLocation,
   }));
 }
+
+export const REMINDER_LABELS: Record<ReminderKind, string> = {
+  before_due: "Due-soon reminder",
+  overdue_1: "Past-due reminder",
+  overdue_7: "Final reminder",
+};
+
+export function directStatusLabel(s: DirectSummary): string {
+  if (s.status === "void") return "Void";
+  if (s.status === "paid") return "Paid";
+  const due = `${formatCents(s.balanceCents)} due`;
+  if (s.overdue) return `Overdue · ${due}`;
+  if (s.status === "partial") return `Partial · ${due}`;
+  return "Open";
+}
+
+// What the invoice form is seeded with for edit / duplicate.
+export type InvoiceFormInitial = {
+  provider: InvoiceProvider;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  bookingId: string | null;
+  lines: SourceLine[];
+  dueDate: string;
+  location: string;
+  notes: string;
+  methods: DirectMethod[];
+  depositCents: number | null;
+  autoReminders: boolean;
+};
+
+// The invoice-row columns the form needs (Stripe rows have nulls for the
+// direct-only columns).
+export type InvoiceForForm = {
+  payment_provider: InvoiceProvider | null;
+  client_name: string;
+  client_email: string;
+  client_phone: string | null;
+  booking_id: string | null;
+  due_date: string | null;
+  location: string | null;
+  booking_notes: string | null;
+  payment_methods: DirectMethod[] | null;
+  deposit_cents: number | null;
+  auto_reminders: boolean | null;
+  source_lines: SourceLine[] | null;
+  invoice_line_items: { description: string; amount_cents: number; sort_order?: number | null }[];
+};
+
+// Edit keeps everything. Duplicate keeps the client and line items but not
+// dates, bookings, the linked booking or the deposit (spec Addition #7).
+export function formInitialFromInvoice(
+  inv: InvoiceForForm,
+  mode: "edit" | "duplicate",
+  configured: DirectMethod[],
+): InvoiceFormInitial {
+  const stored: SourceLine[] = inv.source_lines?.length
+    ? inv.source_lines
+    : [...inv.invoice_line_items]
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .map((i) => ({ description: i.description, date: null, amountCents: i.amount_cents, booking: null }));
+  const duplicate = mode === "duplicate";
+  const kept = (inv.payment_methods ?? []).filter((m) => configured.includes(m));
+  return {
+    provider: inv.payment_provider === "direct" ? "direct" : "stripe",
+    clientName: inv.client_name,
+    clientEmail: inv.client_email,
+    clientPhone: inv.client_phone ?? "",
+    bookingId: duplicate ? null : inv.booking_id,
+    lines: duplicate ? stored.map((l) => ({ ...l, date: null, booking: null })) : stored,
+    dueDate: duplicate ? "" : (inv.due_date ?? ""),
+    location: duplicate ? "" : (inv.location ?? ""),
+    notes: duplicate ? "" : (inv.booking_notes ?? ""),
+    methods: kept.length ? kept : [...configured],
+    depositCents: duplicate ? null : inv.deposit_cents,
+    autoReminders: inv.auto_reminders ?? true,
+  };
+}
