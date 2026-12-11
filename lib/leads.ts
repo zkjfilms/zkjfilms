@@ -6,6 +6,7 @@ export const SESSION_TYPES = [
   "Headshots",
   "Creative Portrait",
   "Boudoir",
+  "Music & Performance",
   "Other",
 ] as const;
 
