@@ -287,24 +287,8 @@ export async function recordDirectPayment(
     return { ok: false, status: 409, error: "That payment would exceed the balance — refresh and try again." };
   }
 
-  const paidCents = before.paidCents + input.amountCents;
-  const paidInFull = paidCents >= before.totalCents;
-  if (paidInFull) {
-    const { error: paidError } = await supabase
-      .from("invoices")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
-      .eq("id", inv.id)
-      .eq("status", "open");
-    if (paidError) console.error(`Failed to mark invoice ${inv.id} paid:`, paidError);
-    await recordBookingsPaid(supabase, inv.id, inv.booking_id, paidCents, input.method);
-    // A payment the client reported is now settled.
-    await supabase
-      .from("invoice_payment_reports")
-      .update({ resolved_at: new Date().toISOString() })
-      .eq("invoice_id", inv.id)
-      .is("resolved_at", null);
-  }
-
+  // Total from the recheck, so simultaneous partial payments can't each miss the other.
+  const paidCents = sumCents(allPayments);
   if (
     shouldBookLines({
       paidCents,
@@ -329,6 +313,30 @@ export async function recordDirectPayment(
         location,
       });
     }
+  }
+
+  const paidInFull = paidCents >= before.totalCents;
+  if (paidInFull) {
+    const { error: paidError } = await supabase
+      .from("invoices")
+      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .eq("id", inv.id)
+      .eq("status", "open");
+    if (paidError) console.error(`Failed to mark invoice ${inv.id} paid:`, paidError);
+    // Sessions created just above (one payment covering the whole invoice)
+    // link themselves via invoices.booking_id, so re-read it.
+    let bookingId = inv.booking_id;
+    if (!bookingId) {
+      const { data: relinked } = await supabase.from("invoices").select("booking_id").eq("id", inv.id).maybeSingle();
+      bookingId = relinked?.booking_id ?? null;
+    }
+    await recordBookingsPaid(supabase, inv.id, bookingId, paidCents, input.method);
+    // A payment the client reported is now settled.
+    await supabase
+      .from("invoice_payment_reports")
+      .update({ resolved_at: new Date().toISOString() })
+      .eq("invoice_id", inv.id)
+      .is("resolved_at", null);
   }
 
   let receiptFailed = false;

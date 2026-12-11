@@ -119,6 +119,7 @@ export default async function AdminBookingPage({
         siblings={siblingsRes.data ?? []}
         invoices={invoiceList}
         payment={paymentStatus(booking, covering)}
+        paidByInvoice={covering?.invoice.status === "paid"}
         paymentSetup={paymentSetupOf(paymentSettings)}
         manageUrl={`${SITE_URL}/manage/${booking.booking_token}`}
         stripeUrl={

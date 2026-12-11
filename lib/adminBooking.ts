@@ -230,8 +230,8 @@ export type PaymentStatus =
 // invoice was linked to), so every embed must name its FK or PostgREST
 // rejects it as ambiguous.
 export const INVOICE_COVERAGE_SELECT =
-  "invoice:invoices!bookings_invoice_id_fkey(id, booking_id, status, hosted_invoice_url, stripe_invoice_id), " +
-  "linked_invoices:invoices!invoices_booking_id_fkey(id, booking_id, status, hosted_invoice_url, stripe_invoice_id, created_at)";
+  "invoice:invoices!bookings_invoice_id_fkey(id, booking_id, status, hosted_invoice_url, stripe_invoice_id, payment_provider), " +
+  "linked_invoices:invoices!invoices_booking_id_fkey(id, booking_id, status, hosted_invoice_url, stripe_invoice_id, payment_provider, created_at)";
 
 export type CoverageCandidate = { status: string; booking_id: string | null };
 
@@ -258,14 +258,14 @@ export function coveringInvoice<T extends CoverageCandidate>(
 
 export function paymentStatus(
   b: { amount_paid_cents: number | null; payment_method: string | null },
-  covering: { invoice: { status: string; hosted_invoice_url: string | null }; viaSeries: boolean } | null,
+  covering: { invoice: { status: string; hosted_invoice_url: string | null; payment_provider?: string | null }; viaSeries: boolean } | null,
 ): PaymentStatus {
   if (b.amount_paid_cents !== null && b.amount_paid_cents > 0) {
     return { kind: "paid", amountCents: b.amount_paid_cents, method: b.payment_method };
   }
   const series = covering?.viaSeries ? { viaSeries: true } : {};
   if (covering?.invoice.status === "paid") {
-    return { kind: "paid", amountCents: null, method: "stripe", ...series };
+    return { kind: "paid", amountCents: null, method: covering.invoice.payment_provider === "direct" ? null : "stripe", ...series };
   }
   if (covering?.invoice.status === "open") {
     return { kind: "invoiced", url: covering.invoice.hosted_invoice_url, ...series };

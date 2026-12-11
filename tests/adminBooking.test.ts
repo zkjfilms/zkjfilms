@@ -216,6 +216,14 @@ describe("paymentStatus", () => {
     expect(paymentStatus(none, cov("open"))).toEqual({ kind: "invoiced", url: "u" });
     expect(paymentStatus(none, null)).toEqual({ kind: "free" });
   });
+  it("does not call a paid direct invoice Stripe", () => {
+    expect(
+      paymentStatus(none, {
+        invoice: { status: "paid", hosted_invoice_url: "u", payment_provider: "direct" },
+        viaSeries: false,
+      }),
+    ).toEqual({ kind: "paid", amountCents: null, method: null });
+  });
   it("marks a series invoice", () => {
     expect(paymentStatus(none, cov("open", true))).toEqual({
       kind: "invoiced",

@@ -30,6 +30,7 @@ export default function BookingDetail({
   siblings,
   invoices,
   payment,
+  paidByInvoice,
   paymentSetup,
   manageUrl,
   stripeUrl,
@@ -42,6 +43,8 @@ export default function BookingDetail({
   siblings: Sibling[];
   invoices: Invoice[];
   payment: PaymentStatus;
+  // A paid covering invoice settled this booking; clearing it here would leave the invoice paid.
+  paidByInvoice: boolean;
   paymentSetup: PaymentSetup;
   manageUrl: string;
   stripeUrl: string | null;
@@ -248,7 +251,7 @@ export default function BookingDetail({
             id={booking.id}
             defaultCents={typePriceCents}
             canRecord={!paid && !hasOpenInvoice}
-            canClear={paid && booking.payment_method !== "stripe" && booking.amount_paid_cents !== null}
+            canClear={paid && !paidByInvoice && booking.payment_method !== "stripe" && booking.amount_paid_cents !== null}
             showInvoice={!paid && !hasOpenInvoice}
             hasEmail={hasEmail}
             inSeries={inSeries}

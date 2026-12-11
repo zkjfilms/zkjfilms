@@ -33,9 +33,14 @@ export async function POST(
     return Response.json({ error: "Invoice not found." }, { status: 404 });
   }
   if (invoice.payment_provider === "direct") {
-    const result = await voidDirectInvoice(supabase, id);
-    if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
-    return Response.json({ ok: true });
+    try {
+      const result = await voidDirectInvoice(supabase, id);
+      if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+      return Response.json({ ok: true });
+    } catch (err) {
+      console.error("Direct invoice void failed:", err);
+      return Response.json({ error: "Something went wrong." }, { status: 500 });
+    }
   }
   if (invoice.status !== "draft" && invoice.status !== "open") {
     return Response.json({ error: "Only a draft or open invoice can be voided." }, { status: 409 });
