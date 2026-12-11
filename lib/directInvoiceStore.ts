@@ -265,10 +265,19 @@ export async function recordDirectPayment(
     .from("invoice_payments")
     .select("amount_cents")
     .eq("invoice_id", inv.id);
-  if (recheckError) {
-    console.error("invoice payment recheck failed:", recheckError);
-  } else if (sumCents(allPayments) > before.totalCents) {
-    await supabase.from("invoice_payments").delete().eq("id", insertedPayment.id).eq("invoice_id", inv.id);
+  const overpaid = !recheckError && sumCents(allPayments) > before.totalCents;
+  if (recheckError || overpaid) {
+    if (recheckError) console.error("invoice payment recheck failed:", recheckError);
+    const { error: rollbackError } = await supabase
+      .from("invoice_payments")
+      .delete()
+      .eq("id", insertedPayment.id)
+      .eq("invoice_id", inv.id);
+    if (rollbackError) {
+      console.error("invoice payment rollback failed:", rollbackError);
+      return { ok: false, status: 500, error: "Couldn't confirm the payment — refresh and check the payments list, it may have been saved." };
+    }
+    if (recheckError) return { ok: false, status: 500, error: "Couldn't confirm the payment — refresh and try again." };
     return { ok: false, status: 409, error: "That payment would exceed the balance — refresh and try again." };
   }
 
