@@ -262,3 +262,12 @@ Overdue direct invoices listed with balance and days overdue.
 Owner runs the migration SQL in Supabase, fills in Payment details, then main
 is pushed (Vercel auto-deploys). The reminder workflow needs no new secret
 (reuses `CRON_SECRET`).
+
+## Implementation notes (2026-12-10)
+
+Built from `docs/superpowers/plans/2026-12-10-direct-invoices.md`. Differences from this design:
+- No `total_cents` or `memo` columns: totals are summed from `invoice_line_items`; copy is fixed.
+- Added `source_lines`, `client_phone`, `booking_notes`, `location` so edit and duplicate can re-fill the form.
+- Tests are pure-function unit tests (this repo has no mocked route tests); route decisions live in tested helpers in `lib/directInvoices.ts` and `lib/paymentSettings.ts`.
+- Linked bookings are marked paid only when the invoice is paid in full; undoing below full clears them.
+- Duplicate drops the deposit along with dates and bookings.
