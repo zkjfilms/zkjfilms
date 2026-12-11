@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { BUSINESS, SITE_URL, STUDIO_ADDRESS } from "@/lib/seo";
-import { formatTimeRange, formatCents, formatBusinessDate } from "@/lib/format";
+import { formatTimeRange, formatCents, formatBusinessDate, formatDateOnly } from "@/lib/format";
 import { escapeHtml, renderEmail, type EmailContent } from "@/lib/emailLayout";
 import { documentPdfFilename } from "@/lib/documents/filename";
 import { buildIcs, bookingEventUid, type CalendarEvent } from "@/lib/ics";
@@ -813,4 +813,41 @@ export async function notifyOwner(notice: OwnerBookingNotice): Promise<void> {
   } catch (err) {
     console.error("Owner booking notice failed:", err);
   }
+}
+
+// Sent when the owner records a direct-invoice payment (and leaves "Email
+// receipt" checked).
+export async function sendInvoicePaymentReceiptEmail(params: {
+  clientName: string;
+  clientEmail: string;
+  invoiceNumber: string;
+  amountCents: number;
+  methodLabel: string;
+  receivedOn: string; // YYYY-MM-DD
+  balanceCents: number;
+  invoiceUrl: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const paidInFull = params.balanceCents === 0;
+  const amount = formatCents(params.amountCents);
+  return sendClientEmail({
+    to: params.clientEmail,
+    subject: paidInFull
+      ? `Paid in full — thank you (${params.invoiceNumber})`
+      : `Payment received — ${amount} (${params.invoiceNumber})`,
+    content: {
+      preheader: paidInFull ? "Your invoice is paid in full." : `${formatCents(params.balanceCents)} remaining.`,
+      eyebrow: "Receipt",
+      heading: paidInFull ? "Paid in full — thank you!" : "Payment received",
+      greeting: `Hi ${firstName(params.clientName)},`,
+      intro: [`Thank you — your ${params.methodLabel} payment of ${amount} has been received.`],
+      details: [
+        { label: "Invoice", value: params.invoiceNumber },
+        { label: "Received", value: formatDateOnly(params.receivedOn) },
+        { label: "Amount", value: amount },
+        { label: "Remaining balance", value: formatCents(params.balanceCents) },
+      ],
+      button: { label: "View invoice", url: params.invoiceUrl },
+      outro: ["Questions? Just reply to this email."],
+    },
+  });
 }

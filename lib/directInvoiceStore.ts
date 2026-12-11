@@ -6,6 +6,10 @@ import {
   invoicePageUrl,
   sumCents,
   summarizeDirectInvoice,
+  parseRecordPayment,
+  shouldBookLines,
+  pendingFromDirectInvoice,
+  METHOD_LABELS,
   type DirectMethod,
   type DirectSummary,
   type LineBookingInput,
@@ -13,7 +17,9 @@ import {
   type SourceLine,
 } from "@/lib/directInvoices";
 import { directMethodEmailLines, type PaymentSettings } from "@/lib/paymentSettings";
-import { sendDirectInvoiceEmail, sendInvoiceSentNotification } from "@/lib/email";
+import { sendDirectInvoiceEmail, sendInvoiceSentNotification, sendInvoicePaymentReceiptEmail } from "@/lib/email";
+import { bookInvoiceLines, recordBookingsPaid, clearBookingsPaid } from "@/lib/invoiceBookings";
+import { STUDIO_ADDRESS } from "@/lib/seo";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
 
 export type InvoicePaymentRow = {
@@ -219,4 +225,134 @@ export async function sendDirectInvoiceEmails(
   });
   if (!notify.ok) console.error("Invoice-sent admin notification failed:", notify.error);
   return { clientOk: result.ok };
+}
+
+export type StoreResult<T> = ({ ok: true } & T) | { ok: false; status: number; error: string };
+
+export async function recordDirectPayment(
+  supabase: SupabaseClient,
+  invoiceId: string,
+  body: unknown,
+): Promise<StoreResult<{ summary: DirectSummary; receiptFailed: boolean }>> {
+  const inv = await loadDirectInvoice(supabase, invoiceId);
+  if (!inv) return { ok: false, status: 404, error: "Invoice not found." };
+  if (inv.status === "void") return { ok: false, status: 409, error: "This invoice is void." };
+  const today = businessToday();
+  const before = directSummary(inv, today);
+  if (before.status === "paid") return { ok: false, status: 409, error: "This invoice is already paid in full." };
+  const input = parseRecordPayment(body, before.balanceCents, today);
+  if ("error" in input) return { ok: false, status: 400, error: input.error };
+
+  const { error: insertError } = await supabase.from("invoice_payments").insert({
+    invoice_id: inv.id,
+    amount_cents: input.amountCents,
+    method: input.method,
+    received_on: input.receivedOn,
+    note: input.note,
+  });
+  if (insertError) {
+    console.error("invoice payment insert failed:", insertError);
+    return { ok: false, status: 500, error: "Couldn't save the payment." };
+  }
+
+  const paidCents = before.paidCents + input.amountCents;
+  const paidInFull = paidCents >= before.totalCents;
+  if (paidInFull) {
+    const { error: paidError } = await supabase
+      .from("invoices")
+      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .eq("id", inv.id)
+      .eq("status", "open");
+    if (paidError) console.error(`Failed to mark invoice ${inv.id} paid:`, paidError);
+    await recordBookingsPaid(supabase, inv.id, inv.booking_id, paidCents, input.method);
+    // A payment the client reported is now settled.
+    await supabase
+      .from("invoice_payment_reports")
+      .update({ resolved_at: new Date().toISOString() })
+      .eq("invoice_id", inv.id)
+      .is("resolved_at", null);
+  }
+
+  if (
+    shouldBookLines({
+      paidCents,
+      depositCents: inv.deposit_cents,
+      lineBookingsBookedAt: inv.line_bookings_booked_at,
+      lineBookingCount: inv.line_bookings.length,
+    })
+  ) {
+    // Claim first so two quick payments can never book the sessions twice.
+    const { data: claimed } = await supabase
+      .from("invoices")
+      .update({ line_bookings_booked_at: new Date().toISOString() })
+      .eq("id", inv.id)
+      .is("line_bookings_booked_at", null)
+      .select("id")
+      .maybeSingle();
+    if (claimed) {
+      const location = inv.location ?? STUDIO_ADDRESS;
+      await bookInvoiceLines(supabase, inv, pendingFromDirectInvoice(inv, location), {
+        amountPaidCents: paidCents,
+        invoiceNumber: inv.invoice_number,
+        location,
+      });
+    }
+  }
+
+  let receiptFailed = false;
+  if (input.sendReceipt) {
+    const receipt = await sendInvoicePaymentReceiptEmail({
+      clientName: inv.client_name,
+      clientEmail: inv.client_email,
+      invoiceNumber: inv.invoice_number,
+      amountCents: input.amountCents,
+      methodLabel: METHOD_LABELS[input.method],
+      receivedOn: input.receivedOn,
+      balanceCents: Math.max(0, before.totalCents - paidCents),
+      invoiceUrl: inv.hosted_invoice_url!,
+    });
+    if (!receipt.ok) {
+      console.error("Payment receipt email failed:", receipt.error);
+      receiptFailed = true;
+    }
+  }
+
+  const summary = summarizeDirectInvoice({
+    status: paidInFull ? "paid" : inv.status,
+    totalCents: before.totalCents,
+    paidCents,
+    dueDate: inv.due_date,
+    today,
+  });
+  return { ok: true, summary, receiptFailed };
+}
+
+export async function undoDirectPayment(
+  supabase: SupabaseClient,
+  invoiceId: string,
+  paymentId: string,
+): Promise<StoreResult<{ summary: DirectSummary }>> {
+  const inv = await loadDirectInvoice(supabase, invoiceId);
+  if (!inv) return { ok: false, status: 404, error: "Invoice not found." };
+  const payment = inv.invoice_payments.find((p) => p.id === paymentId);
+  if (!payment) return { ok: false, status: 404, error: "Payment not found." };
+  const { error } = await supabase.from("invoice_payments").delete().eq("id", paymentId).eq("invoice_id", inv.id);
+  if (error) {
+    console.error("invoice payment delete failed:", error);
+    return { ok: false, status: 500, error: "Couldn't undo the payment." };
+  }
+  const totalCents = sumCents(inv.invoice_line_items);
+  const paidCents = sumCents(inv.invoice_payments) - payment.amount_cents;
+  let status = inv.status;
+  if (inv.status === "paid" && paidCents < totalCents) {
+    const { error: reopenError } = await supabase
+      .from("invoices")
+      .update({ status: "open", paid_at: null })
+      .eq("id", inv.id);
+    if (reopenError) console.error(`Failed to reopen invoice ${inv.id}:`, reopenError);
+    await clearBookingsPaid(supabase, inv.id, inv.booking_id);
+    status = "open";
+  }
+  // Sessions already booked stay booked (line_bookings_booked_at stays set).
+  return { ok: true, summary: summarizeDirectInvoice({ status, totalCents, paidCents, dueDate: inv.due_date, today: businessToday() }) };
 }
