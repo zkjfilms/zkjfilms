@@ -243,16 +243,33 @@ export async function recordDirectPayment(
   const input = parseRecordPayment(body, before.balanceCents, today);
   if ("error" in input) return { ok: false, status: 400, error: input.error };
 
-  const { error: insertError } = await supabase.from("invoice_payments").insert({
-    invoice_id: inv.id,
-    amount_cents: input.amountCents,
-    method: input.method,
-    received_on: input.receivedOn,
-    note: input.note,
-  });
-  if (insertError) {
+  const { data: insertedPayment, error: insertError } = await supabase
+    .from("invoice_payments")
+    .insert({
+      invoice_id: inv.id,
+      amount_cents: input.amountCents,
+      method: input.method,
+      received_on: input.receivedOn,
+      note: input.note,
+    })
+    .select("id")
+    .single();
+  if (insertError || !insertedPayment) {
     console.error("invoice payment insert failed:", insertError);
     return { ok: false, status: 500, error: "Couldn't save the payment." };
+  }
+
+  // Guard against a concurrent double-submit: re-read the real total and roll
+  // this payment back if it pushed the invoice past its balance.
+  const { data: allPayments, error: recheckError } = await supabase
+    .from("invoice_payments")
+    .select("amount_cents")
+    .eq("invoice_id", inv.id);
+  if (recheckError) {
+    console.error("invoice payment recheck failed:", recheckError);
+  } else if (sumCents(allPayments) > before.totalCents) {
+    await supabase.from("invoice_payments").delete().eq("id", insertedPayment.id).eq("invoice_id", inv.id);
+    return { ok: false, status: 409, error: "That payment would exceed the balance — refresh and try again." };
   }
 
   const paidCents = before.paidCents + input.amountCents;
