@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   addDaysToDate,
+  daysBetween,
+  invoiceBalanceCents,
+  overdueDirectInvoices,
   bookingThresholdReached,
   canVoidDirect,
   directEditMode,
@@ -285,5 +288,41 @@ describe("reminderForInvoice", () => {
   it("uses the business-time creation date", () => {
     // 03:00 UTC on Dec 18 is still Dec 17 in Chicago — the before_due day itself.
     expect(reminderForInvoice({ ...base, today: "2026-12-17", createdAt: "2026-12-18T03:00:00Z" })).toBe("before_due");
+  });
+});
+
+describe("dashboard helpers", () => {
+  const row = (o: Record<string, unknown>) => ({
+    id: "i1",
+    payment_provider: "direct",
+    client_name: "Jane",
+    invoice_number: "ZKJ-0001",
+    due_date: "2026-12-01",
+    invoice_line_items: [{ amount_cents: 10000 }],
+    invoice_payments: [{ amount_cents: 2500 }],
+    ...o,
+  });
+  it("balance subtracts payments; Stripe rows have none", () => {
+    expect(invoiceBalanceCents(row({}))).toBe(7500);
+    expect(invoiceBalanceCents({ invoice_line_items: [{ amount_cents: 10000 }] })).toBe(10000);
+  });
+  it("daysBetween counts calendar days", () => {
+    expect(daysBetween("2026-12-01", "2026-12-10")).toBe(9);
+    expect(daysBetween("2026-12-31", "2027-01-01")).toBe(1);
+    expect(daysBetween("2026-03-07", "2026-03-09")).toBe(2); // across DST
+  });
+  it("lists overdue direct invoices with a balance, most overdue first", () => {
+    const rows = [
+      row({}),
+      row({ id: "i2", due_date: "2026-11-20", invoice_number: "ZKJ-0002" }),
+      row({ id: "i3", due_date: "2026-12-10" }), // due today: not overdue
+      row({ id: "i4", invoice_payments: [{ amount_cents: 10000 }] }), // paid off
+      row({ id: "i5", payment_provider: "stripe" }),
+      row({ id: "i6", due_date: null }),
+    ];
+    expect(overdueDirectInvoices(rows, "2026-12-10")).toEqual([
+      { id: "i2", clientName: "Jane", invoiceNumber: "ZKJ-0002", balanceCents: 7500, daysOverdue: 20 },
+      { id: "i1", clientName: "Jane", invoiceNumber: "ZKJ-0001", balanceCents: 7500, daysOverdue: 9 },
+    ]);
   });
 });

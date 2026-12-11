@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { formatBusinessDateTime, formatCents } from "@/lib/format";
 import { businessDayUtcBounds, utcIsoToBusinessDate, BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { oneRel } from "@/lib/relations";
+import { invoiceBalanceCents, overdueDirectInvoices } from "@/lib/directInvoices";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Today" };
@@ -76,7 +77,10 @@ export default async function AdminTodayPage() {
       .eq("status", "new")
       .order("created_at", { ascending: false })
       .limit(5),
-    supabase.from("invoices").select("id, due_date, invoice_line_items(amount_cents)").eq("status", "open"),
+    supabase
+      .from("invoices")
+      .select("id, due_date, payment_provider, invoice_number, client_name, invoice_line_items(amount_cents), invoice_payments(amount_cents)")
+      .eq("status", "open"),
     supabase
       .from("galleries")
       .select("slug, title, expires_at")
@@ -124,11 +128,8 @@ export default async function AdminTodayPage() {
 
   const invoices = invoicesRes.data ?? [];
   const overdue = invoices.filter((i) => i.due_date && i.due_date < today);
-  const openTotal = invoices.reduce(
-    (sum, i) =>
-      sum + ((i.invoice_line_items ?? []) as { amount_cents: number }[]).reduce((t, li) => t + li.amount_cents, 0),
-    0,
-  );
+  const openTotal = invoices.reduce((sum, i) => sum + invoiceBalanceCents(i), 0);
+  const overdueDirect = overdueDirectInvoices(invoices, today);
   const newLeadCount = leadsRes.count ?? 0;
   const expiring = galleriesRes.data ?? [];
 
@@ -240,6 +241,20 @@ export default async function AdminTodayPage() {
               {formatCents(openTotal)} outstanding
               {overdue.length > 0 && <span className="text-red-700"> · {overdue.length} overdue</span>}
             </p>
+            {overdueDirect.length > 0 && (
+              <ul className="mt-3 space-y-1 text-xs text-muted">
+                {overdueDirect.slice(0, 5).map((o) => (
+                  <li key={o.id}>
+                    <Link href="/admin/invoices" className="hover:text-foreground hover:underline">
+                      {o.clientName} · {o.invoiceNumber} · {formatCents(o.balanceCents)} ·{" "}
+                      <span className="text-red-700">
+                        {o.daysOverdue} {o.daysOverdue === 1 ? "day" : "days"} overdue
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className={CARD}>

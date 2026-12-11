@@ -376,3 +376,51 @@ export function reminderForInvoice(p: {
     paused: p.openReports > 0,
   });
 }
+
+export function invoiceBalanceCents(inv: {
+  invoice_line_items?: { amount_cents: number }[] | null;
+  invoice_payments?: { amount_cents: number }[] | null;
+}): number {
+  return Math.max(0, sumCents(inv.invoice_line_items) - sumCents(inv.invoice_payments));
+}
+
+export function daysBetween(from: string, to: string): number {
+  const utc = (d: string) => {
+    const [y, m, day] = d.split("-").map(Number);
+    return Date.UTC(y, m - 1, day);
+  };
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+export type OverdueDirect = {
+  id: string;
+  clientName: string;
+  invoiceNumber: string;
+  balanceCents: number;
+  daysOverdue: number;
+};
+
+export function overdueDirectInvoices(
+  rows: {
+    id: string;
+    payment_provider: string | null;
+    client_name: string;
+    invoice_number: string | null;
+    due_date: string | null;
+    invoice_line_items?: { amount_cents: number }[] | null;
+    invoice_payments?: { amount_cents: number }[] | null;
+  }[],
+  today: string,
+): OverdueDirect[] {
+  return rows
+    .filter((r) => r.payment_provider === "direct" && r.due_date !== null && r.due_date < today)
+    .map((r) => ({
+      id: r.id,
+      clientName: r.client_name,
+      invoiceNumber: r.invoice_number ?? "",
+      balanceCents: invoiceBalanceCents(r),
+      daysOverdue: daysBetween(r.due_date!, today),
+    }))
+    .filter((r) => r.balanceCents > 0)
+    .sort((a, b) => b.daysOverdue - a.daysOverdue);
+}

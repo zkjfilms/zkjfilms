@@ -6,6 +6,8 @@ import { ilikeExact } from "@/lib/documents/delivery";
 import { formatBusinessDate, formatCents, formatTimeRange } from "@/lib/format";
 import { LEAD_STATUS_LABELS, type LeadStatus } from "@/lib/leads";
 import { isUuid, oneRel } from "@/lib/relations";
+import { directStatusLabel, sumCents, summarizeDirectInvoice } from "@/lib/directInvoices";
+import { businessToday } from "@/lib/directInvoiceStore";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Client" };
@@ -43,6 +45,7 @@ const ROW = "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 borde
 export default async function ClientProfilePage({ params }: { params: Promise<{ bookingId: string }> }) {
   if (!(await requireAdmin())) return null;
   const { bookingId } = await params;
+  const today = businessToday();
   const supabase = getSupabaseClient();
   const columns =
     "id, client_name, client_email, client_phone, start_time, end_time, status, amount_paid_cents, appointment_types(name)";
@@ -100,7 +103,7 @@ export default async function ClientProfilePage({ params }: { params: Promise<{ 
     email
       ? supabase
           .from("invoices")
-          .select("id, status, due_date, hosted_invoice_url, created_at, invoice_line_items(amount_cents)")
+          .select("id, status, due_date, hosted_invoice_url, created_at, payment_provider, invoice_number, invoice_line_items(amount_cents), invoice_payments(amount_cents)")
           .ilike("client_email", ilikeExact(email))
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
@@ -243,17 +246,28 @@ export default async function ClientProfilePage({ params }: { params: Promise<{ 
             <p className="text-sm text-muted">None.</p>
           ) : (
             (invoicesRes.data ?? []).map((inv) => {
-              const total = ((inv.invoice_line_items ?? []) as { amount_cents: number }[]).reduce(
-                (t, li) => t + li.amount_cents,
-                0,
-              );
+              const total = sumCents(inv.invoice_line_items as { amount_cents: number }[] | null);
+              const direct = inv.payment_provider === "direct";
+              const summary = direct
+                ? summarizeDirectInvoice({
+                    status: inv.status,
+                    totalCents: total,
+                    paidCents: sumCents(inv.invoice_payments as { amount_cents: number }[] | null),
+                    dueDate: inv.due_date,
+                    today,
+                  })
+                : null;
               return (
                 <div key={inv.id} className={ROW}>
                   <span className="text-foreground">
                     {formatCents(total)} · {formatBusinessDate(inv.created_at)}
+                    <span className="ml-2 text-xs text-muted">
+                      {direct ? `Direct${inv.invoice_number ? ` ${inv.invoice_number}` : ""}` : "Stripe"}
+                    </span>
                   </span>
-                  <span className="text-xs capitalize text-muted">
-                    {inv.status}
+                  <span className={`text-xs ${summary ? "" : "capitalize"} ${summary?.overdue ? "text-red-700" : "text-muted"}`}>
+                    {summary ? directStatusLabel(summary) : inv.status}
+                    {summary && summary.status === "partial" && ` · paid ${formatCents(summary.paidCents)}`}
                     {inv.hosted_invoice_url && (
                       <a href={inv.hosted_invoice_url} target="_blank" rel="noopener noreferrer" className="ml-3 text-accent hover:underline">
                         View
