@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getSupabaseClient } from "@/lib/supabase";
 import { isGalleryUnavailable } from "@/lib/gallery";
@@ -15,29 +16,6 @@ export function generateMetadata(): Metadata {
       follow: false,
     },
   };
-}
-
-function GalleryNotFound() {
-  return (
-    <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col items-center justify-center px-6 py-24 text-center sm:px-10">
-      <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted">
-        Private Gallery
-      </p>
-      <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">
-        Gallery not found
-      </h1>
-      <p className="mt-4 text-muted">
-        This link doesn&rsquo;t match an active gallery. Double-check the
-        link, or get in touch if you think this is a mistake.
-      </p>
-      <Link
-        href="/"
-        className={`mt-8 ${OUTLINE_BUTTON}`}
-      >
-        Back to main site
-      </Link>
-    </div>
-  );
 }
 
 function GalleryExpired({ title }: { title: string }) {
@@ -81,9 +59,7 @@ export default async function GalleryPage({
     console.error("Supabase gallery lookup failed:", error);
   }
 
-  if (!gallery) {
-    return <GalleryNotFound />;
-  }
+  if (!gallery) notFound();
 
   if (isGalleryUnavailable(gallery)) {
     return <GalleryExpired title={gallery.title} />;

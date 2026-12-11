@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
+import { isUuid } from "@/lib/relations";
 import SignatureForm from "./SignatureForm";
 import SignedView from "./SignedView";
 import DocumentForm from "./DocumentForm";
@@ -15,23 +17,6 @@ export function generateMetadata(): Metadata {
       follow: false,
     },
   };
-}
-
-function ContractNotFound() {
-  return (
-    <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col items-center justify-center px-6 py-24 text-center sm:px-10">
-      <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted">
-        Contract
-      </p>
-      <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">
-        Not found
-      </h1>
-      <p className="mt-4 text-muted">
-        This signing link doesn&rsquo;t match an active contract.
-        Double-check the link, or contact the sender.
-      </p>
-    </div>
-  );
 }
 
 function ContractVoided() {
@@ -56,6 +41,7 @@ export default async function SignPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (!isUuid(id)) notFound();
 
   const supabase = getSupabaseClient();
   const { data: contract, error } = await supabase
@@ -68,9 +54,7 @@ export default async function SignPage({
     console.error("Supabase contract lookup failed:", error);
   }
 
-  if (!contract) {
-    return <ContractNotFound />;
-  }
+  if (!contract) notFound();
 
   const schema = snapshotSchema(contract);
 

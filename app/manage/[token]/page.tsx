@@ -1,27 +1,15 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import ManageBooking from "./ManageBooking";
 import { formatTemplateType } from "@/lib/contracts";
 import { getFaqItems } from "@/lib/faq";
 import { STUDIO_ADDRESS } from "@/lib/seo";
 import { formatBusinessDateTime } from "@/lib/format";
-import { oneRel } from "@/lib/relations";
+import { isUuid, oneRel } from "@/lib/relations";
 
 export function generateMetadata(): Metadata {
   return { title: "Manage Your Booking", robots: { index: false, follow: false } };
-}
-
-function NotFound() {
-  return (
-    <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col items-center justify-center px-6 py-24 text-center sm:px-10">
-      <p className="mb-3 text-xs uppercase tracking-[0.3em] text-muted">Booking</p>
-      <h1 className="font-serif text-3xl italic text-foreground sm:text-4xl">Not found</h1>
-      <p className="mt-4 text-muted">
-        This link doesn&rsquo;t match an active booking. It may already have been rescheduled or
-        cancelled — contact us if you need help.
-      </p>
-    </div>
-  );
 }
 
 function Finalizing({ token, attempt }: { token: string; attempt: number }) {
@@ -64,6 +52,7 @@ export default async function ManagePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { token } = await params;
+  if (!isUuid(token)) notFound();
   const sp = await searchParams;
   const justBooked = sp.booked === "1";
   const attempt = Math.min(Number(typeof sp.check === "string" ? sp.check : 0) || 0, 99);
@@ -84,7 +73,7 @@ export default async function ManagePage({
   if (error) {
     console.error("Failed to load booking for /manage:", error);
   }
-  if (!booking) return <NotFound />;
+  if (!booking) notFound();
   if (booking.status === "pending") return <Finalizing token={booking.booking_token} attempt={attempt} />;
 
   const { data: limits } = await supabase.from("scheduling_limits").select("cancel_reschedule_notice_hours").single();
