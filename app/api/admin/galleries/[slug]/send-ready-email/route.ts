@@ -4,7 +4,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { isGalleryUnavailable } from "@/lib/gallery";
 import { generateGalleryPassword, generateGalleryPin } from "@/lib/galleryCredentials";
 import { fillGalleryReadyTemplate } from "@/lib/galleryReadyEmail";
-import { sendGalleryReadyEmail } from "@/lib/email";
+import { sendGalleryReadyEmail, sendGalleryCredentialsCopyToOwner } from "@/lib/email";
 import { SITE_URL } from "@/lib/seo";
 import { EMAIL_REGEX } from "@/lib/scheduling";
 
@@ -180,5 +180,30 @@ export async function POST(
     console.error("Email sent but failed to record credentials_sent_at:", sentAtError);
   }
 
-  return Response.json({ ok: true, sentAt: sentGallery?.credentials_sent_at ?? sentAt });
+  // The owner's copy (hashes only in the database, so this is the record).
+  // Best-effort: the client already has working credentials, and the
+  // response below shows them once on screen either way.
+  let ownerCopySent = false;
+  try {
+    const copy = await sendGalleryCredentialsCopyToOwner({
+      clientName: gallery.client_name,
+      clientEmail: payload.clientEmail,
+      galleryTitle: gallery.title,
+      galleryUrl: `${SITE_URL}/gallery/${slug}`,
+      password,
+      pin,
+    });
+    ownerCopySent = copy.ok;
+    if (!copy.ok) console.error("Gallery credentials copy to owner failed:", copy.error);
+  } catch (err) {
+    console.error("Gallery credentials copy to owner failed:", err);
+  }
+
+  return Response.json({
+    ok: true,
+    sentAt: sentGallery?.credentials_sent_at ?? sentAt,
+    password,
+    pin,
+    ownerCopySent,
+  });
 }

@@ -239,6 +239,36 @@ export async function sendGalleryReadyEmail(params: {
   });
 }
 
+// The owner's private record of a gallery's credentials, sent right after
+// the gallery-ready email. Galleries store only hashes, so this email (and
+// the one-time screen in the admin) is the only place the plaintext lives.
+export async function sendGalleryCredentialsCopyToOwner(params: {
+  clientName: string;
+  clientEmail: string;
+  galleryTitle: string;
+  galleryUrl: string;
+  password: string;
+  pin: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  return sendClientEmail({
+    to: BUSINESS.email,
+    subject: `Gallery credentials — ${params.galleryTitle} (${params.clientName})`,
+    content: {
+      preheader: `Your copy of the credentials sent to ${params.clientName}.`,
+      eyebrow: "Your copy",
+      heading: params.galleryTitle,
+      intro: [
+        `Sent to ${params.clientName} (${params.clientEmail}).`,
+        `Password: ${params.password}`,
+        `PIN: ${params.pin}`,
+        "Sending again from the admin creates new credentials and these stop working.",
+      ],
+      button: { label: "Open gallery", url: params.galleryUrl },
+      signOff: false,
+    },
+  });
+}
+
 // Sent by the send-session-reminders cron about a week before a delivered
 // gallery expires (lib/galleryExpiryReminders.ts). No password here: the
 // client already has it from the gallery-ready email.

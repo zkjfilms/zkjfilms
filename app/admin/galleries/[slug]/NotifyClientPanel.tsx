@@ -25,6 +25,10 @@ export default function NotifyClientPanel({
   const [state, setState] = useState<SendState>("idle");
   const [error, setError] = useState("");
   const [fallbackCreds, setFallbackCreds] = useState<{ password: string; pin: string } | null>(null);
+  // Shown once after a successful send; only hashes are stored, so this
+  // (plus the owner's email copy) is the only chance to see them.
+  const [sentCreds, setSentCreds] = useState<{ password: string; pin: string; ownerCopySent: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const matches = useMemo(() => {
     const q = nameQuery.trim().toLowerCase();
@@ -40,6 +44,8 @@ export default function NotifyClientPanel({
     setState("sending");
     setError("");
     setFallbackCreds(null);
+    setSentCreds(null);
+    setCopied(false);
 
     try {
       const response = await fetch(`/api/admin/galleries/${slug}/send-ready-email`, {
@@ -53,6 +59,7 @@ export default function NotifyClientPanel({
         sentAt?: string;
         password?: string;
         pin?: string;
+        ownerCopySent?: boolean;
       } = await response.json();
 
       if (!response.ok) {
@@ -65,6 +72,9 @@ export default function NotifyClientPanel({
       }
 
       setSentAt(data.sentAt ?? new Date().toISOString());
+      if (data.password && data.pin) {
+        setSentCreds({ password: data.password, pin: data.pin, ownerCopySent: data.ownerCopySent === true });
+      }
       setState("sent");
     } catch {
       setError("Something went wrong.");
@@ -172,8 +182,49 @@ export default function NotifyClientPanel({
         </button>
       )}
 
-      {state === "sent" && (
+      {state === "sent" && !sentCreds && (
         <p className="mt-3 text-center text-sm text-muted">Sent.</p>
+      )}
+
+      {state === "sent" && sentCreds && (
+        <div className="mt-4 space-y-3 border border-border p-4 text-center text-sm">
+          <p className="text-muted">Sent. These won&rsquo;t be shown again:</p>
+          <p className="text-foreground">
+            Password: <strong className="select-all">{sentCreds.password}</strong> — PIN:{" "}
+            <strong className="select-all">{sentCreds.pin}</strong>
+          </p>
+          <p className={sentCreds.ownerCopySent ? "text-muted" : "text-red-600"}>
+            {sentCreds.ownerCopySent
+              ? "A copy was also emailed to you."
+              : "Your email copy failed to send. Save these now."}
+          </p>
+          <div className="flex justify-center gap-4">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`Password: ${sentCreds.password}\nPIN: ${sentCreds.pin}`);
+                  setCopied(true);
+                } catch {
+                  setCopied(false);
+                }
+              }}
+              className="text-xs uppercase tracking-[0.2em] text-foreground underline underline-offset-4"
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSentCreds(null);
+                setCopied(false);
+              }}
+              className="text-xs uppercase tracking-[0.2em] text-muted hover:text-foreground"
+            >
+              Done
+            </button>
+          </div>
+        </div>
       )}
 
       {state === "error" && (
