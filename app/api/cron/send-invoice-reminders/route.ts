@@ -1,3 +1,4 @@
+import { runJob } from "@/lib/jobRuns";
 import { sendDueInvoiceReminders } from "@/lib/invoiceReminders";
 
 // Same CRON_SECRET bearer auth as /api/cron/send-session-reminders.
@@ -9,7 +10,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await sendDueInvoiceReminders();
+    const result = await runJob("invoice_reminders", () => sendDueInvoiceReminders());
     return Response.json(result);
   } catch (err) {
     console.error("Invoice reminder cron failed:", err);

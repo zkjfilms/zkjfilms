@@ -1,3 +1,4 @@
+import { runJob } from "@/lib/jobRuns";
 import { pullBusyBlocks } from "@/lib/googleCalendar";
 
 export async function GET(request: Request) {
@@ -8,7 +9,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await pullBusyBlocks();
+    const result = await runJob("google_calendar_sync", () => pullBusyBlocks());
     return Response.json(result);
   } catch (err) {
     console.error("Google Calendar sync failed:", err);

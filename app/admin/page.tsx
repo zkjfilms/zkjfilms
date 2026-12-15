@@ -6,6 +6,8 @@ import { formatBusinessDateTime, formatCents } from "@/lib/format";
 import { businessDayUtcBounds, utcIsoToBusinessDate, BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { oneRel } from "@/lib/relations";
 import { invoiceBalanceCents, overdueDirectInvoices } from "@/lib/directInvoices";
+import { loadAttention } from "@/lib/admin/attention";
+import ActionButton from "./ActionButton";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Today" };
@@ -132,6 +134,7 @@ export default async function AdminTodayPage() {
   const overdueDirect = overdueDirectInvoices(invoices, today);
   const newLeadCount = leadsRes.count ?? 0;
   const expiring = galleriesRes.data ?? [];
+  const attention = await loadAttention();
 
   // Group the week's sessions by business day.
   const days: { heading: string; items: SessionRow[] }[] = [];
@@ -193,6 +196,63 @@ export default async function AdminTodayPage() {
 
         <section className="space-y-4">
           <h2 className="text-xs uppercase tracking-[0.3em] text-muted">Needs attention</h2>
+
+          {attention.jobIssues.length > 0 && (
+            <div className={`${CARD} border-red-700`}>
+              <p className="text-sm text-red-700">Automatic jobs</p>
+              <ul className="mt-2 space-y-1 text-xs text-red-700">
+                {attention.jobIssues.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {attention.failedRefunds.length > 0 && (
+            <div className={`${CARD} border-red-700`}>
+              <p className="text-sm text-red-700">Refunds that failed — issue them in Stripe</p>
+              <ul className="mt-2 space-y-1 text-xs">
+                {attention.failedRefunds.map((b) => (
+                  <li key={b.id}>
+                    <Link href={`/admin/bookings/${b.id}`} className="text-red-700 hover:underline">
+                      {b.client_name}
+                      {b.canceled_at ? ` · canceled ${formatBusinessDateTime(b.canceled_at)}` : ""}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {attention.failedEmails.length > 0 && (
+            <div className={`${CARD} border-red-700`}>
+              <p className="text-sm text-red-700">Emails that failed to send</p>
+              <ul className="mt-2 space-y-2 text-xs">
+                {attention.failedEmails.map((e) => (
+                  <li key={e.id} className="space-y-0.5">
+                    <p className="text-foreground">
+                      {e.href ? (
+                        <Link href={e.href} className="hover:underline">
+                          {e.label}
+                        </Link>
+                      ) : (
+                        e.label
+                      )}
+                      {e.to_email ? ` → ${e.to_email}` : ""} · {formatBusinessDateTime(e.created_at)}
+                    </p>
+                    {e.error && <p className="text-red-700">{e.error}</p>}
+                    <ActionButton
+                      endpoint={`/api/admin/email-log/${e.id}`}
+                      method="PATCH"
+                      label="Dismiss"
+                      pendingLabel="…"
+                      doneLabel="Dismissed."
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className={CARD}>
             <div className="flex items-baseline justify-between">

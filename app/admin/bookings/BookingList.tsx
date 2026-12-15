@@ -17,7 +17,25 @@ type Row = {
   series_id: string | null;
   typeName: string;
   payment: PaymentStatus;
+  canceled_by: string | null;
+  refund_status: string | null;
+  refund_amount_cents: number | null;
 };
+
+// "Canceled by client · refunded $96.80" for the Canceled tab.
+function cancelNote(b: Row): string | null {
+  if (b.status !== "canceled") return null;
+  const who = b.canceled_by === "client" ? "by client" : b.canceled_by === "admin" ? "by you" : null;
+  const refund =
+    b.refund_status === "failed"
+      ? "refund FAILED"
+      : b.refund_status === "no_refund"
+        ? "no refund"
+        : b.refund_amount_cents
+          ? `refunded $${(b.refund_amount_cents / 100).toFixed(2)}`
+          : null;
+  return [who, refund].filter(Boolean).join(" · ") || null;
+}
 
 type Tab = "upcoming" | "past" | "canceled";
 const TABS: { value: Tab; label: string }[] = [
@@ -194,6 +212,11 @@ export default function BookingList({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted">{b.typeName}</span>
                 <PaymentBadge payment={b.payment} link={false} />
+                {cancelNote(b) && (
+                  <span className={`text-xs ${b.refund_status === "failed" ? "text-red-700" : "text-muted"}`}>
+                    {cancelNote(b)}
+                  </span>
+                )}
                 {b.source === "admin" && <AdminBadge />}
                 {b.series_id && <RepeatsBadge />}
               </div>

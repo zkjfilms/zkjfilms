@@ -16,6 +16,7 @@ import { directMethodEmailLines } from "@/lib/paymentSettings";
 import { sendInvoiceReminderEmail, sendOwnerNote } from "@/lib/email";
 import { formatCents } from "@/lib/format";
 import { SITE_URL } from "@/lib/seo";
+import { withEmailRefs } from "@/lib/emailLog";
 
 type ReminderRow = {
   id: string;
@@ -80,16 +81,20 @@ export async function sendDueInvoiceReminders(
     }
 
     const balanceCents = totalCents - paidCents;
-    const result = await sendInvoiceReminderEmail({
+    const dueDate = inv.due_date!;
+    const invoiceUrl = inv.hosted_invoice_url!;
+    const result = await withEmailRefs({ invoiceId: inv.id }, () =>
+      sendInvoiceReminderEmail({
       clientName: inv.client_name,
       clientEmail: inv.client_email,
       invoiceNumber: inv.invoice_number,
       kind,
       balanceCents,
-      dueDate: inv.due_date,
-      invoiceUrl: inv.hosted_invoice_url,
+      dueDate,
+      invoiceUrl,
       methodLines: directMethodEmailLines(inv.payment_methods, settings, inv.invoice_number),
-    });
+    }),
+    );
     if (!result.ok) {
       console.error(`Invoice reminder email failed for ${inv.id}:`, result.error);
       // Release the claim so tomorrow's run tries again.

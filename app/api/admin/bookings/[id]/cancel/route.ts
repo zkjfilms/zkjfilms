@@ -1,12 +1,14 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
-import { getStripeClient } from "@/lib/stripe";
+import { refundBookingPayment, type RefundMode } from "@/lib/stripe";
 import { voidUnsignedDocuments } from "@/lib/documents/delivery";
 import { sendBookingCanceledEmail } from "@/lib/email";
 import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
 import { deleteGoogleCalendarEvent } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
+import { withEmailRefs } from "@/lib/emailLog";
+import { recordCancellation, type RefundOutcome } from "@/lib/bookingActivity";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await requireAdmin())) {
@@ -22,8 +24,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
   }
   const sendEmail = body.sendEmail === true;
-  const refund = body.refund === true;
   const series = body.series === true;
+  // refundMode: "full" | "minus_fee" | "custom" | "none". The older boolean
+  // `refund` still means full/none.
+  let refundMode: RefundMode;
+  if ("refundMode" in body) {
+    const m = body.refundMode;
+    if (m === "full" || m === "minus_fee" || m === "none") refundMode = { type: m };
+    else if (m === "custom") {
+      const cents = body.refundCents;
+      if (typeof cents !== "number" || !Number.isInteger(cents) || cents <= 0) {
+        return Response.json({ error: "Enter a refund amount." }, { status: 400 });
+      }
+      if (series) {
+        return Response.json({ error: "A custom refund amount applies to one booking; cancel the series with full, minus-fee or no refund." }, { status: 400 });
+      }
+      refundMode = { type: "custom", cents };
+    } else return Response.json({ error: "Invalid refund option." }, { status: 400 });
+  } else refundMode = { type: body.refund === true ? "full" : "none" };
 
   const supabase = getSupabaseClient();
   const { data: booking, error: loadError } = await supabase
@@ -64,7 +82,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   for (const target of targets) {
     const { data: flipped, error: updateError } = await supabase
       .from("bookings")
-      .update({ status: "canceled", canceled_at: nowIso })
+      .update({ status: "canceled", canceled_at: nowIso, canceled_by: "admin" })
       .eq("id", target.id)
       .eq("status", "confirmed")
       .select("id");
@@ -92,19 +110,36 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     let refundedCents: number | null = null;
-    if (refund && target.payment_intent_id) {
+    let feeCents: number | null = null;
+    let paidCents: number | null = null;
+    let outcome: RefundOutcome = { kind: "none" };
+    if (refundMode.type !== "none" && target.payment_intent_id) {
       try {
-        await getStripeClient().refunds.create({ payment_intent: target.payment_intent_id });
-        refundedCents = target.amount_paid_cents ?? null;
+        const r = await refundBookingPayment(target.payment_intent_id, refundMode);
+        outcome = { kind: "refunded", ...r, feeCents: refundMode.type === "minus_fee" ? r.feeCents : null };
+        refundedCents = r.refundedCents || null;
+        paidCents = r.paidCents;
+        feeCents = refundMode.type === "minus_fee" ? r.feeCents || null : null;
       } catch (err) {
         console.error(`Refund failed for booking ${target.id}, needs manual follow-up:`, err);
-        refundErrors.push({ id: target.id, error: err instanceof Error ? err.message : "Refund failed." });
+        const message = err instanceof Error ? err.message : "Refund failed.";
+        refundErrors.push({ id: target.id, error: message });
+        outcome = { kind: "failed", error: message };
       }
     }
+    await recordCancellation({
+      bookingId: target.id,
+      actor: "admin",
+      startTime: target.start_time,
+      hadPayment: Boolean(target.payment_intent_id),
+      refund: outcome,
+    });
 
     if (sendEmail && target.client_email) {
       try {
-        const result = await sendBookingCanceledEmail({ booking: target, refundedCents });
+        const result = await withEmailRefs({ bookingId: target.id }, () =>
+          sendBookingCanceledEmail({ booking: target, refundedCents, feeCents, paidCents }),
+        );
         if (result.ok) emailsSent += 1;
         else console.error(`Cancel email failed for booking ${target.id}:`, result.error);
       } catch (err) {

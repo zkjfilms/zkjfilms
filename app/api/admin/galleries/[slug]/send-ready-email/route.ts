@@ -7,6 +7,8 @@ import { fillGalleryReadyTemplate } from "@/lib/galleryReadyEmail";
 import { sendGalleryReadyEmail, sendGalleryCredentialsCopyToOwner } from "@/lib/email";
 import { SITE_URL } from "@/lib/seo";
 import { EMAIL_REGEX } from "@/lib/scheduling";
+import { withEmailRefs } from "@/lib/emailLog";
+import { logActivity } from "@/lib/activityLog";
 
 type Payload = { clientEmail: string };
 
@@ -146,11 +148,13 @@ export async function POST(
     galleryPin: pin,
   });
 
-  const result = await sendGalleryReadyEmail({
+  const result = await withEmailRefs({ galleryId: gallery.id }, () =>
+      sendGalleryReadyEmail({
     clientEmail: payload.clientEmail,
     galleryTitle: gallery.title,
     bodyText,
-  });
+  }),
+    );
 
   if (!result.ok) {
     console.error("Failed to send gallery-ready email:", result.error);
@@ -180,19 +184,28 @@ export async function POST(
     console.error("Email sent but failed to record credentials_sent_at:", sentAtError);
   }
 
+  await logActivity({
+    galleryId: gallery.id,
+    actor: "admin",
+    kind: "gallery_sent",
+    summary: `Gallery email sent to ${payload.clientEmail} with a new password and PIN`,
+  });
+
   // The owner's copy (hashes only in the database, so this is the record).
   // Best-effort: the client already has working credentials, and the
   // response below shows them once on screen either way.
   let ownerCopySent = false;
   try {
-    const copy = await sendGalleryCredentialsCopyToOwner({
+    const copy = await withEmailRefs({ galleryId: gallery.id }, () =>
+      sendGalleryCredentialsCopyToOwner({
       clientName: gallery.client_name,
       clientEmail: payload.clientEmail,
       galleryTitle: gallery.title,
       galleryUrl: `${SITE_URL}/gallery/${slug}`,
       password,
       pin,
-    });
+    }),
+    );
     ownerCopySent = copy.ok;
     if (!copy.ok) console.error("Gallery credentials copy to owner failed:", copy.error);
   } catch (err) {

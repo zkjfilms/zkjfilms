@@ -8,6 +8,9 @@ import { sendBookingRescheduledEmail } from "@/lib/email";
 import { deleteGoogleCalendarEvent, pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { businessLocalToUtcIso, utcIsoToBusinessDate } from "@/lib/scheduling";
+import { withEmailRefs } from "@/lib/emailLog";
+import { recordReschedule } from "@/lib/bookingActivity";
+import { logActivity } from "@/lib/activityLog";
 import { oneRel } from "@/lib/relations";
 
 const INVALID_TIME = "Please enter a valid date and time.";
@@ -183,10 +186,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
+  if (timeChanged) {
+    await recordReschedule({ bookingId: id, actor: "admin", fromStart: booking.start_time, toStart: updated.start_time });
+  }
+  const edited = [
+    body.clientName !== undefined && body.clientName !== booking.client_name && "name",
+    body.clientEmail !== undefined && body.clientEmail !== booking.client_email && "email",
+    body.clientPhone !== undefined && body.clientPhone !== booking.client_phone && "phone",
+    body.appointmentTypeId !== undefined && body.appointmentTypeId !== booking.appointment_type_id && "session type",
+    body.payment !== undefined && "payment",
+  ].filter(Boolean) as string[];
+  if (edited.length > 0) {
+    await logActivity({ bookingId: id, actor: "admin", kind: "edited", summary: `You changed: ${edited.join(", ")}` });
+  }
+
   let emailSent = false;
   if (timeChanged && body.sendEmail && updated.client_email) {
     try {
-      const result = await sendBookingRescheduledEmail(updated);
+      const result = await withEmailRefs({ bookingId: id }, () => sendBookingRescheduledEmail(updated));
       emailSent = result.ok;
       if (!result.ok) console.error("Reschedule email failed:", result.error);
     } catch (err) {

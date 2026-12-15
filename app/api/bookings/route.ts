@@ -10,6 +10,8 @@ import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { turnstileFailureResponse, verifyTurnstileToken } from "@/lib/turnstile";
 import { computeDiscountedAmountCents, isDiscountCodeApplicable, type DiscountCode } from "@/lib/discountCodes";
 import { businessLocalToUtcIso, addMinutesToTime, EMAIL_REGEX } from "@/lib/scheduling";
+import { withEmailRefs } from "@/lib/emailLog";
+import { logActivity } from "@/lib/activityLog";
 
 type Payload = {
   appointmentTypeId: string;
@@ -207,9 +209,11 @@ export async function POST(request: Request) {
     }
 
     try {
-      const result = appliedDiscount
-        ? await sendBookingPaymentConfirmedEmail({ ...booking, appointment_types: { name: type.name } })
-        : await sendFreeBookingConfirmedEmail({ ...booking, appointment_types: { name: type.name } });
+      const result = await withEmailRefs({ bookingId: booking.id }, () =>
+        appliedDiscount
+          ? sendBookingPaymentConfirmedEmail({ ...booking, appointment_types: { name: type.name } })
+          : sendFreeBookingConfirmedEmail({ ...booking, appointment_types: { name: type.name } }),
+      );
       if (!result.ok) {
         console.error("Confirmation email failed (booking still confirmed):", result.error);
       }
@@ -217,6 +221,14 @@ export async function POST(request: Request) {
       console.error("Confirmation email failed (booking still confirmed):", err);
     }
 
+    await logActivity({
+      bookingId: booking.id,
+      actor: "client",
+      kind: "booked",
+      summary: appliedDiscount
+        ? `Booked online by client (discount ${appliedDiscount.code} covered the price)`
+        : "Booked online by client",
+    });
     await notifyOwner({ kind: "booked", booking: { ...booking, appointment_types: { name: type.name } } });
     await markLeadsBooked(supabase, booking.client_email);
 

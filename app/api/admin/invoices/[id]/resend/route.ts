@@ -4,6 +4,7 @@ import { sendInvoiceEmail, sendInvoiceSentNotification } from "@/lib/email";
 import { getInvoiceEmailDetails } from "@/lib/invoices";
 import { loadDirectInvoice, sendDirectInvoiceEmails } from "@/lib/directInvoiceStore";
 import { getPaymentSettings } from "@/lib/paymentSettingsStore";
+import { withEmailRefs } from "@/lib/emailLog";
 
 // Re-sends our own branded invoice email using the hosted_invoice_url
 // already stored on the row; the itemized summary is read back from Stripe
@@ -57,12 +58,14 @@ export async function POST(
     return Response.json({ error: "Failed to load invoice from Stripe." }, { status: 502 });
   }
 
-  const result = await sendInvoiceEmail({
+  const result = await withEmailRefs({ invoiceId: id }, () =>
+      sendInvoiceEmail({
     clientName: invoice.client_name,
     clientEmail: invoice.client_email,
     hostedInvoiceUrl: invoice.hosted_invoice_url,
     details,
-  });
+  }),
+    );
 
   if (!result.ok) {
     console.error("Failed to resend invoice email:", result.error);

@@ -8,6 +8,7 @@ import { configuredMethods } from "@/lib/paymentSettings";
 import { getPaymentSettings } from "@/lib/paymentSettingsStore";
 import { createDirectInvoice, sendDirectInvoiceEmails, businessToday } from "@/lib/directInvoiceStore";
 import { SHARED_INVOICE_KEPT_OPEN, DIRECT_INVOICE_HAS_PAYMENTS } from "@/lib/adminBooking";
+import { withEmailRefs } from "@/lib/emailLog";
 
 // One Stripe invoice covering one or more admin-created bookings (a repeat
 // series gets a single invoice with a line item per session). Shared by the
@@ -83,7 +84,8 @@ export async function invoiceAdminBookings(p: {
     );
     if (lineItemsError) console.error("invoice_line_items insert failed:", lineItemsError);
 
-    const emailResult = await sendInvoiceEmail({
+    const emailResult = await withEmailRefs({ invoiceId: invoice.id, bookingId: p.bookings[0]?.id ?? null }, () =>
+      sendInvoiceEmail({
       clientName: p.clientName,
       clientEmail: p.clientEmail,
       hostedInvoiceUrl: created.hostedInvoiceUrl,
@@ -94,7 +96,8 @@ export async function invoiceAdminBookings(p: {
         dueDate: created.dueDateIso,
         location: null,
       },
-    });
+    }),
+    );
     if (!emailResult.ok) {
       console.error("Invoice email failed (invoice still created):", emailResult.error);
     }

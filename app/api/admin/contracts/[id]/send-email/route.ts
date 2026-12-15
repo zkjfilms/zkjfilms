@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { sendSigningLinkEmail } from "@/lib/email";
 import { sendDocumentEmail } from "@/lib/documents/delivery";
+import { withEmailRefs } from "@/lib/emailLog";
 
 export async function POST(
   _request: Request,
@@ -49,11 +50,13 @@ export async function POST(
     return Response.json({ ok: true });
   }
 
-  const result = await sendSigningLinkEmail({
-    id: contract.id,
-    client_name: contract.client_name,
-    client_email: contract.client_email,
-  });
+  const result = await withEmailRefs({ contractId: contract.id }, () =>
+    sendSigningLinkEmail({
+      id: contract.id,
+      client_name: contract.client_name,
+      client_email: contract.client_email,
+    }),
+  );
 
   if (!result.ok) {
     console.error("Failed to send signing-link email:", result.error);

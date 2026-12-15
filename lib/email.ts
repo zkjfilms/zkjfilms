@@ -5,6 +5,7 @@ import { escapeHtml, renderEmail, type EmailContent } from "@/lib/emailLayout";
 import { documentPdfFilename } from "@/lib/documents/filename";
 import { buildIcs, bookingEventUid, type CalendarEvent } from "@/lib/ics";
 import { oneRel } from "@/lib/relations";
+import { recordEmail } from "@/lib/emailLog";
 
 
 const FROM_ADDRESS = `${BUSINESS.name} <${BUSINESS.email}>`;
@@ -19,7 +20,28 @@ type Attachment = { filename: string; content: string | Uint8Array; contentType:
 export const NO_EMAIL_ON_FILE = "No email on file.";
 
 async function sendClientEmail(params: {
+  // Email log category (lib/emailLog.ts); the outcome is recorded either way.
+  kind: string;
   // Admin-booked clients may have no email; every send no-ops cleanly then.
+  to: string | null;
+  subject: string;
+  content: EmailContent;
+  attachments?: Attachment[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  // No address on file is a normal state, not a failed send: not logged.
+  if (!params.to) return { ok: false, error: NO_EMAIL_ON_FILE };
+  const result = await deliverClientEmail(params);
+  await recordEmail({
+    kind: params.kind,
+    to: params.to,
+    subject: params.subject,
+    ok: result.ok,
+    error: result.ok ? null : result.error,
+  });
+  return result;
+}
+
+async function deliverClientEmail(params: {
   to: string | null;
   subject: string;
   content: EmailContent;
@@ -73,6 +95,7 @@ export async function sendSigningLinkEmail(contract: {
   client_email: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   return sendClientEmail({
+    kind: "signing_link",
     to: contract.client_email,
     subject: "Please review and sign your session agreement",
     content: {
@@ -133,6 +156,7 @@ function bookingConfirmedEmail(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const typeName = appointmentTypeName(booking);
   return sendClientEmail({
+    kind: "booking_confirmed",
     to: booking.client_email,
     subject: `You're booked: ${typeName}`,
     content: {
@@ -198,6 +222,7 @@ export async function sendBookingRescheduledEmail(
   const typeName = appointmentTypeName(booking);
   const when = formatTimeRange(booking.start_time, booking.end_time);
   return sendClientEmail({
+    kind: "booking_rescheduled",
     to: booking.client_email,
     subject: `Your session has been rescheduled: ${typeName}`,
     content: {
@@ -227,6 +252,7 @@ export async function sendGalleryReadyEmail(params: {
   bodyText: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   return sendClientEmail({
+    kind: "gallery_ready",
     to: params.clientEmail,
     subject: `${params.galleryTitle} is ready to view`,
     content: {
@@ -251,6 +277,7 @@ export async function sendGalleryCredentialsCopyToOwner(params: {
   pin: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   return sendClientEmail({
+    kind: "gallery_credentials_copy",
     to: BUSINESS.email,
     subject: `Gallery credentials — ${params.galleryTitle} (${params.clientName})`,
     content: {
@@ -281,6 +308,7 @@ export async function sendGalleryExpiringEmail(params: {
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const until = formatBusinessDate(params.expiresAt);
   return sendClientEmail({
+    kind: "gallery_expiring",
     to: params.clientEmail,
     subject: `${params.galleryTitle} is available until ${until}`,
     content: {
@@ -311,6 +339,7 @@ export async function sendSessionReminderEmail(params: {
   documentUrl?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   return sendClientEmail({
+    kind: "session_reminder",
     to: params.clientEmail,
     subject: "Your session is coming up",
     content: {
@@ -358,6 +387,7 @@ export async function sendInvoiceEmail(params: {
   if (location) details.push({ label: "Location", value: location });
 
   return sendClientEmail({
+    kind: "invoice",
     to: params.clientEmail,
     subject: `Invoice from ${BUSINESS.name}${invoiceNumber ? ` (${invoiceNumber})` : ""} — ${total}`,
     content: {
@@ -456,6 +486,7 @@ export async function sendDirectInvoiceEmail(params: {
   if (depositOpen) details.push({ label: "Deposit to reserve", value: formatCents(params.depositCents! - params.paidCents) });
 
   return sendClientEmail({
+    kind: "direct_invoice",
     to: params.clientEmail,
     subject: `${params.updated ? "Updated invoice" : "Invoice"} from ${BUSINESS.name}${invoiceNumber ? ` (${invoiceNumber})` : ""} — ${formatCents(totalCents)}`,
     content: {
@@ -510,6 +541,7 @@ export async function sendInvoiceBookingsConfirmedEmail(params: {
   );
 
   return sendClientEmail({
+    kind: "invoice_bookings_confirmed",
     to: params.clientEmail,
     subject: plural ? "Your sessions are confirmed" : `You're booked: ${params.bookings[0].typeName}`,
     content: {
@@ -632,6 +664,7 @@ export async function sendAdminBookingsConfirmedEmail(params: {
   );
 
   return sendClientEmail({
+    kind: "admin_bookings_confirmed",
     to: params.clientEmail,
     subject: plural ? "Your sessions are confirmed" : `You're booked: ${params.bookings[0].typeName}`,
     content: {
@@ -662,8 +695,10 @@ export async function sendBookingCanceledEmail(params: {
   refundedCents: number | null;
   // Set when the refund held back the card processing fee (client self-cancel).
   feeCents?: number | null;
+  // What was paid; a refund below it (custom amount) isn't called "full".
+  paidCents?: number | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { booking, refundedCents, feeCents } = params;
+  const { booking, refundedCents, feeCents, paidCents } = params;
   const typeName = appointmentTypeName(booking);
   const when = formatTimeRange(booking.start_time, booking.end_time);
   const intro = [`Your ${typeName} session on ${when} has been canceled.`];
@@ -671,10 +706,13 @@ export async function sendBookingCanceledEmail(params: {
     intro.push(
       feeCents
         ? `A refund of ${formatCents(refundedCents)} (your payment minus the ${formatCents(feeCents)} card processing fee) has been issued to your original payment method; it can take 5–10 business days to appear.`
-        : `A full refund of ${formatCents(refundedCents)} has been issued to your original payment method; it can take 5–10 business days to appear.`,
+        : paidCents && refundedCents < paidCents
+          ? `A refund of ${formatCents(refundedCents)} has been issued to your original payment method; it can take 5–10 business days to appear.`
+          : `A full refund of ${formatCents(refundedCents)} has been issued to your original payment method; it can take 5–10 business days to appear.`,
     );
   }
   return sendClientEmail({
+    kind: "booking_canceled",
     to: booking.client_email,
     subject: `Your session has been canceled: ${typeName}`,
     content: {
@@ -709,6 +747,7 @@ export async function sendDocumentSigningEmail(params: {
       ? "My model release — have a look before we book"
       : "Please sign your model release before your session";
   return sendClientEmail({
+    kind: "document_signing",
     to: params.to,
     subject,
     content: {
@@ -753,6 +792,7 @@ export async function sendDocumentSignedEmails(params: {
     },
   ];
   const client = await sendClientEmail({
+    kind: "document_signed",
     to: params.clientEmail,
     subject: "Your signed model release",
     content: {
@@ -767,6 +807,7 @@ export async function sendDocumentSignedEmails(params: {
   });
   const partner = params.role === "partner";
   const owner = await sendClientEmail({
+    kind: "document_signed_owner",
     to: BUSINESS.email,
     subject: partner
       ? `Partner release signed — ${params.signerName} (for ${params.primaryName || "client"}'s session)`
@@ -893,6 +934,7 @@ export async function sendInvoicePaymentReceiptEmail(params: {
   const paidInFull = params.balanceCents === 0;
   const amount = formatCents(params.amountCents);
   return sendClientEmail({
+    kind: "invoice_receipt",
     to: params.clientEmail,
     subject: paidInFull
       ? `Paid in full — thank you (${params.invoiceNumber})`
@@ -948,6 +990,7 @@ export async function sendInvoiceReminderEmail(params: {
     },
   }[params.kind];
   return sendClientEmail({
+    kind: "invoice_reminder",
     to: params.clientEmail,
     subject: copy.subject,
     content: {

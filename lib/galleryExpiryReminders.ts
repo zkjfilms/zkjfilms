@@ -1,6 +1,7 @@
 import { getSupabaseClient } from "@/lib/supabase";
 import { sendGalleryExpiringEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/seo";
+import { withEmailRefs } from "@/lib/emailLog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Remind this far ahead of expiry…
@@ -29,17 +30,25 @@ export function galleryNeedsExpiryReminder(g: ExpiryReminderCandidate, now: Date
 // Called from the send-session-reminders cron. Claims each gallery by
 // setting expiry_reminder_sent_at before sending (so overlapping runs can't
 // double-send) and releases the claim if the email fails.
-export async function sendDueGalleryExpiryReminders(): Promise<{ sent: number; failed: number }> {
+// With `galleryId` (admin "Send now"), sends that gallery's reminder right
+// away, skipping the timing rules but not the basics (email, not expired).
+export async function sendDueGalleryExpiryReminders(
+  options: { galleryId?: string } = {},
+): Promise<{ sent: number; failed: number }> {
   const supabase = getSupabaseClient();
   const now = new Date();
-  const { data, error } = await supabase
+  let query = supabase
     .from("galleries")
     .select("id, slug, title, client_name, client_email, expires_at, archived_at, credentials_sent_at, expiry_reminder_sent_at")
-    .is("expiry_reminder_sent_at", null)
     .is("archived_at", null)
     .not("client_email", "is", null)
-    .gt("expires_at", now.toISOString())
-    .lte("expires_at", new Date(now.getTime() + EXPIRY_REMINDER_DAYS * DAY_MS).toISOString());
+    .gt("expires_at", now.toISOString());
+  query = options.galleryId
+    ? query.eq("id", options.galleryId)
+    : query
+        .is("expiry_reminder_sent_at", null)
+        .lte("expires_at", new Date(now.getTime() + EXPIRY_REMINDER_DAYS * DAY_MS).toISOString());
+  const { data, error } = await query;
   if (error) {
     console.error("Failed to query galleries for expiry reminders:", error);
     return { sent: 0, failed: 0 };
@@ -48,26 +57,25 @@ export async function sendDueGalleryExpiryReminders(): Promise<{ sent: number; f
   let sent = 0;
   let failed = 0;
   for (const g of data ?? []) {
-    if (!galleryNeedsExpiryReminder(g, now)) continue;
-    const { data: claimed, error: claimError } = await supabase
-      .from("galleries")
-      .update({ expiry_reminder_sent_at: now.toISOString() })
-      .eq("id", g.id)
-      .is("expiry_reminder_sent_at", null)
-      .select("id")
-      .maybeSingle();
+    if (!options.galleryId && !galleryNeedsExpiryReminder(g, now)) continue;
+    const previous = g.expiry_reminder_sent_at;
+    let claim = supabase.from("galleries").update({ expiry_reminder_sent_at: now.toISOString() }).eq("id", g.id);
+    claim = previous ? claim.eq("expiry_reminder_sent_at", previous) : claim.is("expiry_reminder_sent_at", null);
+    const { data: claimed, error: claimError } = await claim.select("id").maybeSingle();
     if (claimError || !claimed) {
       if (claimError) console.error(`Expiry reminder claim failed for gallery ${g.id}:`, claimError);
       continue;
     }
     try {
-      const result = await sendGalleryExpiringEmail({
+      const result = await withEmailRefs({ galleryId: g.id }, () =>
+      sendGalleryExpiringEmail({
         clientEmail: g.client_email!,
         clientName: g.client_name,
         galleryTitle: g.title,
         galleryUrl: `${SITE_URL}/gallery/${g.slug}`,
         expiresAt: g.expires_at!,
-      });
+      }),
+    );
       if (!result.ok) throw new Error(result.error);
       sent += 1;
     } catch (err) {
@@ -75,7 +83,7 @@ export async function sendDueGalleryExpiryReminders(): Promise<{ sent: number; f
       console.error(`Expiry reminder failed for gallery ${g.id}:`, err);
       const { error: releaseError } = await supabase
         .from("galleries")
-        .update({ expiry_reminder_sent_at: null })
+        .update({ expiry_reminder_sent_at: previous })
         .eq("id", g.id);
       if (releaseError) console.error(`Couldn't release expiry reminder claim for gallery ${g.id}:`, releaseError);
     }

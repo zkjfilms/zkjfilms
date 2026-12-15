@@ -6,6 +6,8 @@ import { voidOpenInvoicesForBooking } from "@/lib/adminBookingInvoice";
 import { deleteGoogleCalendarEvent } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
+import { withEmailRefs } from "@/lib/emailLog";
+import { recordCancellation, type RefundOutcome } from "@/lib/bookingActivity";
 
 export async function POST(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -31,7 +33,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
 
   const { data: flipped, error: updateError } = await supabase
     .from("bookings")
-    .update({ status: "canceled", canceled_at: new Date().toISOString() })
+    .update({ status: "canceled", canceled_at: new Date().toISOString(), canceled_by: "client" })
     .eq("id", booking.id)
     .eq("status", "confirmed")
     .select("id")
@@ -77,13 +79,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   let refundedCents: number | null = null;
   let feeCents: number | null = null;
   let refundFailed = false;
+  let outcome: RefundOutcome = { kind: "none" };
   if (booking.payment_intent_id) {
     try {
       const refund = await refundMinusProcessingFee(booking.payment_intent_id);
       refundedCents = refund.refundedCents || null;
       feeCents = refund.feeCents || null;
+      outcome = { kind: "refunded", ...refund };
     } catch (err) {
       refundFailed = true;
+      outcome = { kind: "failed", error: err instanceof Error ? err.message : "Refund failed." };
       // Cancellation always succeeds even if the refund call fails —
       // same non-negotiable rule as the previous booking system. Flagged
       // for manual follow-up via the admin day view, which shows every
@@ -92,10 +97,20 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
     }
   }
 
+  await recordCancellation({
+    bookingId: booking.id,
+    actor: "client",
+    startTime: booking.start_time,
+    hadPayment: Boolean(booking.payment_intent_id),
+    refund: outcome,
+  });
+
   // The client gets a written confirmation of their own cancellation, and
   // the studio hears about it. Neither may fail the request.
   try {
-    const result = await sendBookingCanceledEmail({ booking, refundedCents, feeCents });
+    const result = await withEmailRefs({ bookingId: booking.id }, () =>
+      sendBookingCanceledEmail({ booking, refundedCents, feeCents }),
+    );
     if (!result.ok) console.error("Client cancel confirmation failed:", result.error);
   } catch (err) {
     console.error("Client cancel confirmation failed:", err);

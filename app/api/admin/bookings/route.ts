@@ -24,6 +24,8 @@ import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { businessLocalToUtcIso } from "@/lib/scheduling";
 import { oneRel } from "@/lib/relations";
+import { withEmailRefs } from "@/lib/emailLog";
+import { logActivity } from "@/lib/activityLog";
 
 const PAGE_SIZE = 50;
 const INVALID_TIME = "Please enter a valid date and time.";
@@ -154,18 +156,23 @@ export async function POST(request: Request) {
     else invoiceError = result.error;
   }
 
+  for (const b of created) {
+    await logActivity({ bookingId: b.id, actor: "admin", kind: "booked", summary: "Booked by you" });
+  }
+
   let emailSent = false;
-  if (payload.sendEmail && payload.clientEmail) {
+  const confirmTo = payload.clientEmail;
+  if (payload.sendEmail && confirmTo) {
     try {
-      const result = await sendAdminBookingsConfirmedEmail({
+      const result = await withEmailRefs({ bookingId: created[0]?.id ?? null }, () => sendAdminBookingsConfirmedEmail({
         clientName: payload.clientName,
-        clientEmail: payload.clientEmail,
+        clientEmail: confirmTo,
         bookings: created.map((b) => ({ ...b, typeName: type.name })),
         details:
           payload.payment.kind === "paid"
             ? [{ label: "Amount paid", value: formatCents(payload.payment.amountCents) }]
             : [],
-      });
+      }));
       emailSent = result.ok;
       if (!result.ok) console.error("Admin booking confirmation email failed:", result.error);
     } catch (err) {
@@ -226,6 +233,9 @@ type AdminBookingListRow = {
   series_id: string | null;
   typeName: string;
   payment: PaymentStatus;
+  canceled_by: string | null;
+  refund_status: string | null;
+  refund_amount_cents: number | null;
 };
 
 type CoverageInvoice = { booking_id: string | null; status: string; hosted_invoice_url: string | null };
@@ -252,7 +262,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from("bookings")
     .select(
-      `id, client_name, client_email, start_time, end_time, status, source, series_id, amount_paid_cents, payment_method, appointment_types(name), ${INVOICE_COVERAGE_SELECT}`,
+      `id, client_name, client_email, start_time, end_time, status, source, series_id, amount_paid_cents, payment_method, canceled_by, refund_status, refund_amount_cents, appointment_types(name), ${INVOICE_COVERAGE_SELECT}`,
     );
 
   if (status === "canceled") {
@@ -297,6 +307,9 @@ export async function GET(request: Request) {
       source: b.source,
       series_id: b.series_id,
       typeName,
+      canceled_by: b.canceled_by,
+      refund_status: b.refund_status,
+      refund_amount_cents: b.refund_amount_cents,
       payment: paymentStatus(
         b,
         coveringInvoice(

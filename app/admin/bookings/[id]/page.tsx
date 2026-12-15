@@ -10,10 +10,19 @@ import { getPaymentSettings } from "@/lib/paymentSettingsStore";
 import BookingDetail from "./BookingDetail";
 import DocumentPanel, { type PanelDocument } from "./DocumentPanel";
 import { requireAdmin } from "@/lib/adminAccess";
+import { loadHistory, latestEmail } from "@/lib/admin/history";
+import { formatBusinessDateTime, formatCents } from "@/lib/format";
+import HistoryPanel from "../../HistoryPanel";
+import ActionButton from "../../ActionButton";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
   return { title: "Admin — Booking" };
+}
+
+// Date.now() stays in a plain helper, not the component body (purity rule).
+function nowMs(): number {
+  return Date.now();
 }
 
 export default async function AdminBookingPage({
@@ -109,6 +118,43 @@ export default async function AdminBookingPage({
   });
   const typeHasDocument = Boolean(type?.booking_document);
 
+  const [history, lastReminder] = await Promise.all([
+    loadHistory({ bookingId: booking.id }),
+    latestEmail({ bookingId: booking.id }, "session_reminder"),
+  ]);
+  const upcoming = booking.status === "confirmed" && new Date(booking.start_time).getTime() > nowMs();
+  const reminderDue = new Date(new Date(booking.start_time).getTime() - 2 * 24 * 60 * 60 * 1000);
+  // reminder_sent_at is cleared when the time changes, so it (not the log)
+  // says whether this session's reminder has gone out.
+  const reminderFailed = !booking.reminder_sent_at && lastReminder?.status === "failed";
+  const reminderStatus = booking.reminder_sent_at
+    ? `Sent ${formatBusinessDateTime(booking.reminder_sent_at)}`
+    : reminderFailed
+      ? `Last attempt FAILED ${formatBusinessDateTime(lastReminder!.created_at)} — it retries on the next run`
+      : !booking.client_email
+        ? "Won't send — no client email"
+        : reminderDue.getTime() <= nowMs()
+          ? "Due — goes out on the next reminder run"
+          : `Scheduled for about ${formatBusinessDateTime(reminderDue.toISOString())}`;
+  const refundLine =
+    booking.status === "canceled"
+      ? [
+          booking.canceled_by ? `Canceled by ${booking.canceled_by === "client" ? "the client" : "you"}` : "Canceled",
+          booking.canceled_at ? formatBusinessDateTime(booking.canceled_at) : null,
+          booking.refund_status === "failed"
+            ? "refund FAILED — issue it in Stripe"
+            : booking.refund_status === "no_refund"
+              ? "no refund"
+              : booking.refund_amount_cents
+                ? `refunded ${formatCents(booking.refund_amount_cents)}${
+                    booking.refund_fee_cents ? ` (${formatCents(booking.refund_fee_cents)} card fee kept)` : ""
+                  }`
+                : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
+
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-16 sm:px-10">
       <BookingDetail
@@ -141,6 +187,29 @@ export default async function AdminBookingPage({
         }
       />
 
+      {refundLine && (
+        <section className="mt-12 border-t border-border pt-8">
+          <p className="text-xs uppercase tracking-[0.2em] text-muted">Cancellation</p>
+          <p className={`mt-3 text-sm ${booking.refund_status === "failed" ? "text-red-700" : "text-foreground"}`}>{refundLine}</p>
+        </section>
+      )}
+
+      {upcoming && (
+        <section className="mt-12 border-t border-border pt-8">
+          <p className="text-xs uppercase tracking-[0.2em] text-muted">Session reminder</p>
+          <p className={`mt-3 text-sm ${reminderFailed ? "text-red-700" : "text-foreground"}`}>{reminderStatus}</p>
+          {booking.client_email && (
+            <div className="mt-2">
+              <ActionButton
+                endpoint={`/api/admin/bookings/${booking.id}/remind`}
+                label={booking.reminder_sent_at ? "Send it again now" : "Send reminder now"}
+                confirmText={`Email the session reminder to ${booking.client_email} now?`}
+              />
+            </div>
+          )}
+        </section>
+      )}
+
       <section className="mt-12 border-t border-border pt-8">
         <p className="text-xs uppercase tracking-[0.2em] text-muted">Gallery</p>
         <ul className="mt-3 space-y-2 text-sm">
@@ -169,6 +238,8 @@ export default async function AdminBookingPage({
           New contract for this booking
         </Link>
       </section>
+
+      <HistoryPanel items={history} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { withEmailRefs } from "@/lib/emailLog";
 import { getSupabaseClient } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/seo";
 import { fillTemplate } from "@/lib/contracts";
@@ -370,7 +371,7 @@ export async function sendDocumentEmail(contractId: string): Promise<{ ok: true 
       primaryName = (primary?.[0]?.client_name as string | undefined) ?? primaryName;
     }
 
-    const result = await sendDocumentSigningEmail({
+    const result = await withEmailRefs({ contractId: row.id, bookingId: row.booking_id ?? null }, () => sendDocumentSigningEmail({
       to: toEmail,
       signerName: row.client_name,
       title: schema?.title ?? "Model release",
@@ -379,7 +380,7 @@ export async function sendDocumentEmail(contractId: string): Promise<{ ok: true 
       sessionWhen: row.booking_id ? sessionWhen || "your upcoming session" : null,
       role,
       primaryName,
-    });
+    }));
     if (!result.ok) return result;
 
     const { error: updateError } = await supabase
@@ -509,7 +510,7 @@ export async function notifyDocumentSigned(contractId: string): Promise<void> {
       contractId: row.id,
     });
 
-    const result = await sendDocumentSignedEmails({
+    const result = await withEmailRefs({ contractId: row.id, bookingId: row.booking_id ?? null }, () => sendDocumentSignedEmails({
       clientEmail: form.email || null,
       signerName: row.client_name,
       title: schema.title,
@@ -519,7 +520,7 @@ export async function notifyDocumentSigned(contractId: string): Promise<void> {
       hasSession: !(row.inquiry && !row.booking_id),
       summary: summarizeAnswers(schema, form.answers),
       pdf,
-    });
+    }));
     if (!result.client.ok) console.error("notifyDocumentSigned: client email failed:", result.client.error);
     if (!result.owner.ok) console.error("notifyDocumentSigned: owner email failed:", result.owner.error);
   } catch (err) {

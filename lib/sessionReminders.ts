@@ -4,6 +4,7 @@ import { sendSessionReminderEmail } from "@/lib/email";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { SITE_URL } from "@/lib/seo";
 import { oneRel } from "@/lib/relations";
+import { withEmailRefs } from "@/lib/emailLog";
 
 type UnsignedDoc = { id: string; booking_id: string | null; series_id: string | null; signer_role: string; created_at: string };
 
@@ -48,18 +49,24 @@ function formatSessionDate(iso: string): string {
 // bookings are handled for free because reschedule_booking (see
 // supabase/schema.sql) cancels the old row and inserts a brand-new one
 // with reminder_sent_at unset.
-export async function sendDueSessionReminders(): Promise<{ sent: number; failed: number }> {
+// With `bookingId` (admin "Send reminder now"), sends that one booking's
+// reminder immediately, even if one already went out or it isn't due yet.
+export async function sendDueSessionReminders(
+  options: { bookingId?: string } = {},
+): Promise<{ sent: number; failed: number }> {
   const supabase = getSupabaseClient();
 
-  const { data: bookings, error } = await supabase
+  let query = supabase
     .from("bookings")
     .select("id, series_id, client_name, client_email, start_time, appointment_types(name, uses_boudoir_reminder, booking_document)")
     .eq("status", "confirmed")
-    .is("reminder_sent_at", null)
     // Admin-booked clients may have no email — nothing to remind.
     .not("client_email", "is", null)
-    .gt("start_time", new Date().toISOString())
-    .lte("start_time", new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString());
+    .gt("start_time", new Date().toISOString());
+  query = options.bookingId
+    ? query.eq("id", options.bookingId)
+    : query.is("reminder_sent_at", null).lte("start_time", new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString());
+  const { data: bookings, error } = await query;
 
   if (error) {
     console.error("Failed to query due session reminders:", error);
@@ -124,12 +131,14 @@ export async function sendDueSessionReminders(): Promise<{ sent: number; failed:
       // (never a partner's prefilled link).
       const doc = apptType?.booking_document ? mine.find((d) => d.signer_role === "primary") : undefined;
 
-      const result = await sendSessionReminderEmail({
-        clientEmail: booking.client_email,
-        sessionType,
-        bodyText,
-        documentUrl: doc ? `${SITE_URL}/sign/${doc.id}` : null,
-      });
+      const result = await withEmailRefs({ bookingId: booking.id }, () =>
+        sendSessionReminderEmail({
+          clientEmail: booking.client_email,
+          sessionType,
+          bodyText,
+          documentUrl: doc ? `${SITE_URL}/sign/${doc.id}` : null,
+        }),
+      );
 
       if (!result.ok) {
         console.error(`Failed to send session reminder for booking ${booking.id}:`, result.error);

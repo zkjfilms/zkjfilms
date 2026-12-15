@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { sendBookingPaymentConfirmedEmail, sendFreeBookingConfirmedEmail } from "@/lib/email";
+import { withEmailRefs } from "@/lib/emailLog";
 
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await requireAdmin())) {
@@ -26,10 +27,11 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
   let result: { ok: true } | { ok: false; error: string };
   try {
-    result =
+    result = await withEmailRefs({ bookingId: booking.id }, () =>
       booking.amount_paid_cents || booking.discount_code
-        ? await sendBookingPaymentConfirmedEmail(booking)
-        : await sendFreeBookingConfirmedEmail(booking);
+        ? sendBookingPaymentConfirmedEmail(booking)
+        : sendFreeBookingConfirmedEmail(booking),
+    );
   } catch (err) {
     console.error("Resend confirmation failed:", err);
     return Response.json({ ok: false, error: "Couldn't send the email." }, { status: 502 });

@@ -49,11 +49,42 @@ export function refundAfterFeeCents(paidCents: number, feeCents: number): number
   return Math.max(0, paidCents - Math.max(0, feeCents));
 }
 
-// Refunds a booking payment minus Stripe's actual processing fee for that
-// charge. If the fee can't be read (no balance transaction yet), refunds in
-// full rather than guessing — never under-refund on a lookup failure.
-export async function refundMinusProcessingFee(
+export type RefundMode =
+  | { type: "full" }
+  | { type: "minus_fee" }
+  | { type: "custom"; cents: number }
+  | { type: "none" };
+
+// How much to refund, never more than what's left on the charge.
+export function refundAmountCents(
+  mode: RefundMode,
+  paidCents: number,
+  feeCents: number,
+  alreadyRefundedCents = 0,
+): number {
+  const remaining = Math.max(0, paidCents - Math.max(0, alreadyRefundedCents));
+  const wanted =
+    mode.type === "full"
+      ? paidCents
+      : mode.type === "minus_fee"
+        ? refundAfterFeeCents(paidCents, feeCents)
+        : mode.type === "custom"
+          ? Math.max(0, Math.round(mode.cents))
+          : 0;
+  return Math.min(wanted, remaining);
+}
+
+export function refundStatusFor(paidCents: number, refundedCents: number): "refunded" | "partial_refund" | "no_refund" {
+  if (refundedCents <= 0) return "no_refund";
+  return refundedCents >= paidCents ? "refunded" : "partial_refund";
+}
+
+// Refunds a booking payment per the chosen mode. Stripe's fee comes from
+// the charge's balance transaction; if it can't be read, minus-fee refunds
+// in full rather than guessing (never under-refund on a lookup failure).
+export async function refundBookingPayment(
   paymentIntentId: string,
+  mode: RefundMode,
 ): Promise<{ refundedCents: number; feeCents: number; paidCents: number }> {
   const stripe = getStripeClient();
   const intent = await stripe.paymentIntents.retrieve(paymentIntentId, {
@@ -63,10 +94,19 @@ export async function refundMinusProcessingFee(
   const charge = typeof intent.latest_charge === "object" ? intent.latest_charge : null;
   const balance = charge && typeof charge.balance_transaction === "object" ? charge.balance_transaction : null;
   const feeCents = balance ? balance.fee : 0;
-  if (!balance) console.error(`No balance transaction for ${paymentIntentId}; refunding in full.`);
+  if (!balance && mode.type === "minus_fee") console.error(`No balance transaction for ${paymentIntentId}; refunding in full.`);
 
-  const amount = refundAfterFeeCents(paidCents, feeCents);
+  const amount = refundAmountCents(mode, paidCents, feeCents, charge?.amount_refunded ?? 0);
   if (amount === 0) return { refundedCents: 0, feeCents, paidCents };
   const refund = await stripe.refunds.create({ payment_intent: paymentIntentId, amount });
   return { refundedCents: refund.amount ?? amount, feeCents, paidCents };
+}
+
+// Refunds a booking payment minus Stripe's actual processing fee for that
+// charge. If the fee can't be read (no balance transaction yet), refunds in
+// full rather than guessing — never under-refund on a lookup failure.
+export async function refundMinusProcessingFee(
+  paymentIntentId: string,
+): Promise<{ refundedCents: number; feeCents: number; paidCents: number }> {
+  return refundBookingPayment(paymentIntentId, { type: "minus_fee" });
 }

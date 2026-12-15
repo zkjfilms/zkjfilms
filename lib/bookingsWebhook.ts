@@ -10,6 +10,9 @@ import { sendBookingPaymentConfirmedEmail, notifyOwner } from "@/lib/email";
 import { pushBookingToGoogleCalendar } from "@/lib/googleCalendar";
 import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
+import { withEmailRefs } from "@/lib/emailLog";
+import { logActivity } from "@/lib/activityLog";
+import { formatCents } from "@/lib/format";
 
 export async function handleBookingCheckoutCompleted(
   session: Stripe.Checkout.Session,
@@ -59,7 +62,7 @@ export async function handleBookingCheckoutCompleted(
   }
 
   try {
-    const result = await sendBookingPaymentConfirmedEmail(booking);
+    const result = await withEmailRefs({ bookingId: booking.id }, () => sendBookingPaymentConfirmedEmail(booking));
     if (!result.ok) {
       console.error("Confirmation email failed (booking still confirmed):", result.error);
     }
@@ -67,6 +70,14 @@ export async function handleBookingCheckoutCompleted(
     console.error("Confirmation email failed (booking still confirmed):", err);
   }
 
+  await logActivity({
+    bookingId: booking.id,
+    actor: "client",
+    kind: "booked",
+    summary: booking.amount_paid_cents
+      ? `Booked online by client · paid ${formatCents(booking.amount_paid_cents)}`
+      : "Booked online by client",
+  });
   await notifyOwner({ kind: "booked", booking });
   await markLeadsBooked(supabase, booking.client_email);
 

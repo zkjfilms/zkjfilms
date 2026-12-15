@@ -134,7 +134,31 @@ export async function deleteGoogleCalendarEvent(eventId: string): Promise<void> 
 const FREEBUSY_CHUNK_DAYS = 90;
 const FREEBUSY_TOTAL_DAYS = 400; // ~13 months out, comfortably past any realistic max-advance-days setting
 
+// Records the last error (or clears it) so admin can see a broken connection.
 export async function pullBusyBlocks(): Promise<{ synced: boolean; count: number }> {
+  try {
+    const result = await pullBusyBlocksInner();
+    if (result.synced) {
+      await getSupabaseClient().from("google_calendar_sync").update({ last_error: null, last_error_at: null }).eq("id", true);
+    }
+    return result;
+  } catch (err) {
+    try {
+      await getSupabaseClient()
+        .from("google_calendar_sync")
+        .update({
+          last_error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+          last_error_at: new Date().toISOString(),
+        })
+        .eq("id", true);
+    } catch (recordErr) {
+      console.error("Couldn't record Google Calendar sync error:", recordErr);
+    }
+    throw err;
+  }
+}
+
+async function pullBusyBlocksInner(): Promise<{ synced: boolean; count: number }> {
   const client = await getAuthenticatedGoogleClient();
   if (!client) return { synced: false, count: 0 };
 

@@ -25,7 +25,8 @@ export default function CancelPanel({
 }) {
   const router = useRouter();
   const [sendEmail, setSendEmail] = useState(hasEmail);
-  const [refund, setRefund] = useState(true);
+  const [refundMode, setRefundMode] = useState<"full" | "minus_fee" | "custom" | "none">("full");
+  const [customAmount, setCustomAmount] = useState("");
   const [series, setSeries] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -34,6 +35,19 @@ export default function CancelPanel({
   const [done, setDone] = useState<string | null>(null);
 
   async function confirm() {
+    let refundCentsValue: number | undefined;
+    if (hasPaymentIntent && refundMode === "custom") {
+      const dollars = Number(customAmount.replace(/[$,\s]/g, ""));
+      if (!Number.isFinite(dollars) || dollars <= 0) {
+        setError("Enter the amount to refund.");
+        return;
+      }
+      refundCentsValue = Math.round(dollars * 100);
+      if (refundCents && refundCentsValue > refundCents) {
+        setError(`That's more than the ${formatCents(refundCents)} paid.`);
+        return;
+      }
+    }
     setPending(true);
     setError("");
     try {
@@ -42,7 +56,8 @@ export default function CancelPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sendEmail,
-          refund: hasPaymentIntent && refund,
+          refundMode: hasPaymentIntent ? refundMode : "none",
+          ...(refundCentsValue !== undefined ? { refundCents: refundCentsValue } : {}),
           series: inSeries && series,
         }),
       });
@@ -101,14 +116,39 @@ export default function CancelPanel({
         <p className="text-sm text-muted">No email on file — let the client know yourself.</p>
       )}
       {hasPaymentIntent && (
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <input
-            type="checkbox"
-            checked={refund}
-            onChange={(e) => setRefund(e.target.checked)}
-          />
-          {refundCents ? `Refund ${formatCents(refundCents)} to their card` : "Refund to their card"}
-        </label>
+        <fieldset className="space-y-1 text-sm text-foreground">
+          <legend className="mb-1 text-xs uppercase tracking-[0.15em] text-muted">Refund to their card</legend>
+          {(
+            [
+              ["full", refundCents ? `Full refund (${formatCents(refundCents)})` : "Full refund"],
+              ["minus_fee", "Refund minus the card processing fee"],
+              ["custom", "Custom amount"],
+              ["none", "No refund"],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="refund-mode"
+                checked={refundMode === value}
+                onChange={() => setRefundMode(value)}
+                disabled={value === "custom" && inSeries && series}
+              />
+              {label}
+            </label>
+          ))}
+          {refundMode === "custom" && (
+            <input
+              type="text"
+              inputMode="decimal"
+              value={customAmount}
+              onChange={(e) => setCustomAmount(e.target.value)}
+              placeholder="$0.00"
+              aria-label="Refund amount"
+              className="ml-6 w-32 border border-border bg-transparent px-2 py-1 text-sm"
+            />
+          )}
+        </fieldset>
       )}
       {!hasPaymentIntent && paidViaInvoice && (
         <p className="text-sm text-muted">Paid via invoice — refund it in Stripe if needed.</p>
@@ -120,7 +160,15 @@ export default function CancelPanel({
             This booking only
           </label>
           <label className="flex items-center gap-2">
-            <input type="radio" name="cancel-scope" checked={series} onChange={() => setSeries(true)} />
+            <input
+              type="radio"
+              name="cancel-scope"
+              checked={series}
+              onChange={() => {
+                setSeries(true);
+                if (refundMode === "custom") setRefundMode("full");
+              }}
+            />
             This and all future bookings in the series
           </label>
         </fieldset>

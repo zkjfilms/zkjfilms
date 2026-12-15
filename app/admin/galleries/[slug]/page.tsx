@@ -11,10 +11,20 @@ import { utcIsoToBusinessDate } from "@/lib/scheduling";
 import { getConfirmedBookingClients } from "@/lib/clientDirectory";
 import { requireAdmin } from "@/lib/adminAccess";
 import { getReleaseStatus, type ReleaseStatus } from "@/lib/releaseStatus";
+import { loadHistory } from "@/lib/admin/history";
+import { formatBusinessDateTime } from "@/lib/format";
+import { EXPIRY_REMINDER_DAYS } from "@/lib/galleryExpiryReminders";
+import HistoryPanel from "../../HistoryPanel";
+import ActionButton from "../../ActionButton";
 
 // robots noindex is inherited from app/admin/layout.tsx.
 export function generateMetadata(): Metadata {
   return { title: "Admin — Gallery" };
+}
+
+// Date.now() stays in a plain helper, not the component body (purity rule).
+function nowMs(): number {
+  return Date.now();
 }
 
 export default async function AdminGalleryDetailPage({
@@ -34,7 +44,9 @@ export default async function AdminGalleryDetailPage({
   // gallery for their own reference.
   const { data: gallery, error } = await supabase
     .from("galleries")
-    .select("id, title, client_name, client_email, credentials_sent_at, booking_id, expires_at, archived_at")
+    .select(
+      "id, title, client_name, client_email, credentials_sent_at, booking_id, expires_at, archived_at, expiry_reminder_sent_at, first_viewed_at, last_viewed_at, view_count",
+    )
     .eq("slug", slug)
     .maybeSingle();
 
@@ -104,6 +116,28 @@ export default async function AdminGalleryDetailPage({
   if (promotedError) console.error("Promoted photo lookup failed:", promotedError);
   const promotedFilenames = (promotedRows ?? []).map((r) => r.source_filename as string);
 
+  const history = await loadHistory({ galleryId: gallery.id });
+  const viewsLine = gallery.first_viewed_at
+    ? `Opened ${gallery.view_count} time${gallery.view_count === 1 ? "" : "s"} · first ${formatBusinessDateTime(
+        gallery.first_viewed_at,
+      )} · last ${formatBusinessDateTime(gallery.last_viewed_at ?? gallery.first_viewed_at)}`
+    : gallery.credentials_sent_at
+      ? "Not opened yet"
+      : "Not sent to the client yet";
+  const expiresMs = gallery.expires_at ? new Date(gallery.expires_at).getTime() : null;
+  const expiryLine =
+    expiresMs === null
+      ? null
+      : expiresMs <= nowMs()
+        ? "Expired"
+        : gallery.expiry_reminder_sent_at
+          ? `Expiry reminder sent ${formatBusinessDateTime(gallery.expiry_reminder_sent_at)}`
+          : !gallery.client_email
+            ? "No expiry reminder — no client email"
+            : `Expiry reminder goes out about ${formatBusinessDateTime(
+                new Date(expiresMs - EXPIRY_REMINDER_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+              )}`;
+
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-16 sm:px-10">
       <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
@@ -114,6 +148,19 @@ export default async function AdminGalleryDetailPage({
           <p className="mt-1 text-sm text-muted">
             {gallery.client_name} · /gallery/{slug}
           </p>
+          <p className="mt-1 text-xs text-muted">{viewsLine}</p>
+          {expiryLine && (
+            <p className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted">
+              {expiryLine}
+              {gallery.client_email && expiresMs !== null && expiresMs > nowMs() && !gallery.archived_at && (
+                <ActionButton
+                  endpoint={`/api/admin/galleries/${slug}/remind-expiry`}
+                  label={gallery.expiry_reminder_sent_at ? "Send again now" : "Send now"}
+                  confirmText={`Email the expiry reminder to ${gallery.client_email}?`}
+                />
+              )}
+            </p>
+          )}
         </div>
         <Link
           href={`/gallery/${slug}`}
@@ -161,6 +208,8 @@ export default async function AdminGalleryDetailPage({
           directory={directory}
         />
       </div>
+
+      <HistoryPanel items={history} />
     </div>
   );
 }

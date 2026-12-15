@@ -8,6 +8,7 @@ import { DEFAULT_DUE_DAYS, addDaysToDate, parseDirectOptions } from "@/lib/direc
 import { configuredMethods, type PaymentSettings } from "@/lib/paymentSettings";
 import { getPaymentSettings } from "@/lib/paymentSettingsStore";
 import { businessToday, createDirectInvoice, sendDirectInvoiceEmails } from "@/lib/directInvoiceStore";
+import { withEmailRefs } from "@/lib/emailLog";
 
 export async function GET() {
   if (!(await requireAdmin())) {
@@ -123,7 +124,8 @@ export async function POST(request: Request) {
     console.error("invoice_line_items insert failed:", lineItemsError);
   }
 
-  const emailResult = await sendInvoiceEmail({
+  const emailResult = await withEmailRefs({ invoiceId: invoice.id }, () =>
+      sendInvoiceEmail({
     clientName: payload.clientName,
     clientEmail: payload.clientEmail,
     hostedInvoiceUrl: created.hostedInvoiceUrl,
@@ -134,7 +136,8 @@ export async function POST(request: Request) {
       dueDate: created.dueDateIso,
       location: lineBookings.length > 0 ? (payload.location ?? STUDIO_ADDRESS) : null,
     },
-  });
+  }),
+    );
   if (!emailResult.ok) {
     console.error("Invoice email failed (invoice still created):", emailResult.error);
   }

@@ -9,6 +9,7 @@ import { broadcastBookingChange } from "@/lib/realtimeBroadcast";
 import { sendInvoiceBookingsConfirmedEmail, sendInvoiceBookingConflictEmail } from "@/lib/email";
 import { allocateInvoicePayment } from "@/lib/adminBooking";
 import type { PendingBooking } from "@/lib/directInvoices";
+import { withEmailRefs } from "@/lib/emailLog";
 
 export type InvoiceBookingTarget = {
   id: string;
@@ -163,14 +164,16 @@ export async function bookInvoiceLines(
   // recovered ones were confirmed on the run that created them.
   const newlyBooked = booked.filter((b) => b.created);
   if (newlyBooked.length > 0) {
-    const confirmEmail = await sendInvoiceBookingsConfirmedEmail({
+    const confirmEmail = await withEmailRefs({ invoiceId: invoice.id, bookingId: newlyBooked[0]?.booking.id ?? null }, () =>
+      sendInvoiceBookingsConfirmedEmail({
       clientName: invoice.client_name,
       clientEmail: invoice.client_email,
       bookings: newlyBooked.map((b) => ({ ...b.booking, appointment_types: null, typeName: b.typeName })),
       location: receipt.location,
       amountPaidCents: receipt.amountPaidCents,
       invoiceNumber: receipt.invoiceNumber,
-    });
+    }),
+    );
     if (!confirmEmail.ok) {
       console.error("Booking-confirmed email failed (bookings still created):", confirmEmail.error);
     }

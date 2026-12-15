@@ -4,6 +4,7 @@ import { listGallery, SIGNED_URL_EXPIRY_SECONDS } from "@/lib/r2";
 import { isGalleryUnavailable } from "@/lib/gallery";
 import { peekRateLimit, recordRateLimitHit, getClientIp } from "@/lib/rateLimit";
 import { createFavoriteToken } from "@/lib/galleryFavoriteToken";
+import { logActivity } from "@/lib/activityLog";
 
 type Payload = { slug: string; password: string; pin?: string };
 
@@ -145,6 +146,8 @@ export async function POST(request: Request) {
     }
   }
 
+  await recordGalleryView(supabase, gallery.id);
+
   // The client caches this response (including expiresAt) in
   // sessionStorage so it doesn't need to re-verify the password on every
   // page load — expiresAt tells it when to drop the cache and re-prompt,
@@ -199,5 +202,34 @@ export async function POST(request: Request) {
       favoriteToken,
       favoritedKeys,
     });
+  }
+}
+
+// Lets the admin see whether and when the client opened their gallery.
+// Best-effort: never blocks the unlock. (A rare lost increment under
+// concurrent unlocks is fine for a view count.)
+async function recordGalleryView(supabase: ReturnType<typeof getSupabaseClient>, galleryId: string) {
+  try {
+    const { data } = await supabase
+      .from("galleries")
+      .select("first_viewed_at, view_count")
+      .eq("id", galleryId)
+      .maybeSingle();
+    const now = new Date().toISOString();
+    const first = !data?.first_viewed_at;
+    const { error } = await supabase
+      .from("galleries")
+      .update({
+        last_viewed_at: now,
+        view_count: (data?.view_count ?? 0) + 1,
+        ...(first ? { first_viewed_at: now } : {}),
+      })
+      .eq("id", galleryId);
+    if (error) console.error("Gallery view record failed:", error);
+    if (first) {
+      await logActivity({ galleryId, actor: "client", kind: "gallery_opened", summary: "Client opened the gallery for the first time" });
+    }
+  } catch (err) {
+    console.error("Gallery view record failed:", err);
   }
 }

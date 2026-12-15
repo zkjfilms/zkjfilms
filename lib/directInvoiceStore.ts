@@ -27,6 +27,7 @@ import { sendDirectInvoiceEmail, sendInvoiceSentNotification, sendInvoicePayment
 import { bookInvoiceLines, recordBookingsPaid, clearBookingsPaid } from "@/lib/invoiceBookings";
 import { STUDIO_ADDRESS } from "@/lib/seo";
 import { utcIsoToBusinessDate } from "@/lib/scheduling";
+import { withEmailRefs } from "@/lib/emailLog";
 
 export type InvoicePaymentRow = {
   id: string;
@@ -205,7 +206,8 @@ export async function sendDirectInvoiceEmails(
 ): Promise<{ clientOk: boolean }> {
   const summary = directSummary(inv, businessToday());
   const url = inv.hosted_invoice_url!;
-  const result = await sendDirectInvoiceEmail({
+  const result = await withEmailRefs({ invoiceId: inv.id, bookingId: inv.booking_id ?? null }, () =>
+      sendDirectInvoiceEmail({
     clientName: inv.client_name,
     clientEmail: inv.client_email,
     invoiceUrl: url,
@@ -221,7 +223,8 @@ export async function sendDirectInvoiceEmails(
     paidCents: summary.paidCents,
     balanceCents: summary.balanceCents,
     updated: opts.updated,
-  });
+  }),
+    );
   if (!result.ok) console.error("Direct invoice email failed:", result.error);
   const notify = await sendInvoiceSentNotification({
     clientName: inv.client_name,
@@ -341,7 +344,8 @@ export async function recordDirectPayment(
 
   let receiptFailed = false;
   if (input.sendReceipt) {
-    const receipt = await sendInvoicePaymentReceiptEmail({
+    const receipt = await withEmailRefs({ invoiceId: inv.id, bookingId: inv.booking_id ?? null }, () =>
+      sendInvoicePaymentReceiptEmail({
       clientName: inv.client_name,
       clientEmail: inv.client_email,
       invoiceNumber: inv.invoice_number,
@@ -350,7 +354,8 @@ export async function recordDirectPayment(
       receivedOn: input.receivedOn,
       balanceCents: Math.max(0, before.totalCents - paidCents),
       invoiceUrl: inv.hosted_invoice_url!,
-    });
+    }),
+    );
     if (!receipt.ok) {
       console.error("Payment receipt email failed:", receipt.error);
       receiptFailed = true;
