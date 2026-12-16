@@ -60,7 +60,7 @@ export default function PromotePanel({
   const failed = results.filter((r) => r.status === "failed");
 
   return (
-    <div className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-black/60 p-6" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/60 p-6" role="dialog" aria-modal="true">
       <div className="w-full max-w-4xl bg-background p-6">
         <p className="text-xs uppercase tracking-[0.2em] text-muted">Use on site</p>
         <h2 className="mt-1 font-serif text-2xl italic">{clientName} · {galleryTitle}</h2>

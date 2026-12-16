@@ -77,7 +77,7 @@ export default function AssetPanel({
   }
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-30 w-full max-w-md overflow-y-auto border-l border-border bg-background p-6 shadow-xl">
+    <aside className="fixed inset-y-0 right-0 z-[70] w-full max-w-md overflow-y-auto border-l border-border bg-background p-6 shadow-xl">
       <div className="mb-4 flex justify-between">
         <p className="text-xs uppercase tracking-[0.2em] text-muted">Photo</p>
         <button type="button" onClick={onClose} className="text-xs uppercase tracking-[0.15em] text-muted underline">
