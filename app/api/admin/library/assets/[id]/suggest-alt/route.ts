@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { CredentialsError } from "@anthropic-ai/sdk";
 import { requireAdmin } from "@/lib/adminAccess";
 import { getSupabaseClient } from "@/lib/supabase";
 import { serverError } from "@/lib/galleryAdmin";
@@ -29,6 +29,10 @@ export async function POST(_request: Request, { params }: Params) {
     return Response.json({ alt });
   } catch (err) {
     if (err instanceof AltTextUnavailable) return Response.json({ error: err.message }, { status: 422 });
+    if (err instanceof CredentialsError) {
+      console.error("Alt text suggestion: ANTHROPIC_API_KEY is not set");
+      return Response.json({ error: "Alt text suggestions aren't set up (API key missing)." }, { status: 503 });
+    }
     if (err instanceof Anthropic.AuthenticationError) {
       console.error("Alt text suggestion: Anthropic credentials rejected", err.status);
       return Response.json({ error: "Alt text suggestions aren't set up (API key missing or invalid)." }, { status: 503 });
