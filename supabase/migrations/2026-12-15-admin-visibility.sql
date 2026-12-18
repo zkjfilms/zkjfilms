@@ -41,7 +41,7 @@ create index if not exists email_log_invoice_idx on email_log (invoice_id, creat
 create index if not exists email_log_failed_idx on email_log (created_at desc) where status = 'failed' and acknowledged_at is null;
 alter table email_log enable row level security;
 
--- Refund details (refund_status / refund_amount_cents already exist).
+-- Refund details (refund_status / refund_amount_cents: see 2026-12-17-bookings-refund-columns.sql).
 alter table bookings add column if not exists refund_fee_cents integer;
 alter table bookings add column if not exists canceled_by text check (canceled_by in ('client', 'admin'));
 
