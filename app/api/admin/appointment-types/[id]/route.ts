@@ -13,6 +13,7 @@ type UpdatePayload = Partial<{
   isPublic: boolean;
   color: string;
   bookingDocument: string | null;
+  couples: boolean;
   description: string | null;
   active: boolean;
   sortOrder: number;
@@ -49,6 +50,12 @@ export async function PATCH(
       return Response.json({ error: "Invalid document type." }, { status: 400 });
     }
     update.booking_document = body.bookingDocument;
+    if (body.bookingDocument === null) update.couples = false;
+  }
+  if (body.couples !== undefined) {
+    if (typeof body.couples !== "boolean") return Response.json({ error: "Invalid request body." }, { status: 400 });
+    // Couples only means something when there's a document to sign.
+    if (!(body.bookingDocument === null)) update.couples = body.couples;
   }
   if (body.description !== undefined) {
     if (body.description !== null && (typeof body.description !== "string" || body.description.length > 400)) {

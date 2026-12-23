@@ -5,6 +5,7 @@ import { capitalizeName } from "@/lib/names";
 import { useRouter } from "next/navigation";
 import { BUSINESS_TIME_ZONE } from "@/lib/scheduling";
 import { BUTTON, FIELD, LABEL, LINK_BUTTON } from "./shared";
+import type { AgreementGroup } from "@/lib/releaseProgress";
 
 export type PanelDocument = {
   id: string;
@@ -199,6 +200,38 @@ function DocumentRowView({
   );
 }
 
+function AgreementView({ groups }: { groups: AgreementGroup[] }) {
+  return (
+    <div className="space-y-3 border border-border p-4">
+      <div>
+        <p className="text-sm text-foreground">Both agreed to</p>
+        <p className="text-xs text-muted">Shoot only what everyone signed for. Anything below in red, someone didn&apos;t agree to.</p>
+      </div>
+      <ul className="space-y-2 text-sm">
+        {groups.map((g) => (
+          <li key={g.groupLabel}>
+            <p className="text-xs uppercase tracking-[0.15em] text-muted">{g.groupLabel}</p>
+            <p className="text-foreground">
+              {g.agreed.length > 0
+                ? g.agreed.join(", ")
+                : g.notAgreed.length === 0
+                  ? "None"
+                  : g.kind === "single"
+                  ? "They chose differently — go with the most private choice"
+                  : "Nothing in common"}
+            </p>
+            {g.notAgreed.map((n) => (
+              <p key={n.label} className="text-xs text-red-700">
+                Not agreed by both: {n.label} (only {n.chosenBy.join(", ")})
+              </p>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function DocumentPanel({
   bookingId,
   documents,
@@ -206,6 +239,10 @@ export default function DocumentPanel({
   bookingActive,
   signBaseUrl,
   hasEmail,
+  couples,
+  progress,
+  agreement,
+  partnerPrefill,
 }: {
   bookingId: string;
   documents: PanelDocument[];
@@ -213,13 +250,17 @@ export default function DocumentPanel({
   bookingActive: boolean;
   signBaseUrl: string;
   hasEmail: boolean;
+  couples: boolean;
+  progress: { label: string; complete: boolean } | null;
+  agreement: AgreementGroup[] | null;
+  partnerPrefill: { name: string; email: string };
 }) {
   const router = useRouter();
   const [notice, setNotice] = useState<Notice>(null);
   const [showVoided, setShowVoided] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [partnerName, setPartnerName] = useState("");
-  const [partnerEmail, setPartnerEmail] = useState("");
+  const [partnerName, setPartnerName] = useState(partnerPrefill.name);
+  const [partnerEmail, setPartnerEmail] = useState(partnerPrefill.email);
   const [pending, setPending] = useState(false);
 
   const active = documents.filter((d) => !d.voidedAt);
@@ -291,7 +332,20 @@ export default function DocumentPanel({
 
   return (
     <section className="space-y-4">
-      <p className={LABEL}>Model release</p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className={LABEL}>{couples ? "Model releases (couples)" : "Model release"}</p>
+        {progress && (
+          <p className={`text-xs uppercase tracking-[0.15em] ${progress.complete ? "text-muted" : "text-red-700"}`}>
+            {progress.label}
+          </p>
+        )}
+      </div>
+      {couples && !partners.length && (
+        <p className="text-sm text-red-700">
+          Couples session: add the partner so they can sign their own copy. The release doesn&apos;t count until both
+          have signed.
+        </p>
+      )}
 
       {ordered.length === 0 && (
         <p className="text-sm text-muted">
@@ -312,6 +366,8 @@ export default function DocumentPanel({
           ))}
         </ul>
       )}
+
+      {agreement && <AgreementView groups={agreement} />}
 
       {notice && (
         <p

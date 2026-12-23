@@ -132,6 +132,7 @@ export default function BookingFlow({
             date={date}
             startTime={slot.startTime}
             requiresPayment={appointmentType.requires_payment}
+            couples={!!appointmentType.couples}
             onBack={changeSlot}
           />
         </div>

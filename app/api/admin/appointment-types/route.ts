@@ -30,6 +30,7 @@ type CreatePayload = {
   isPublic: boolean;
   color: string;
   bookingDocument: string | null;
+  couples: boolean;
   description: string | null;
 };
 
@@ -73,6 +74,8 @@ function parseCreatePayload(body: unknown): CreatePayload | null {
     isPublic: b.isPublic,
     color: b.color,
     bookingDocument,
+    // Couples only means something when there's a document to sign.
+    couples: b.couples === true && bookingDocument !== null,
     description: typeof description === "string" ? description.trim() || null : null,
   };
 }
@@ -108,6 +111,7 @@ export async function POST(request: Request) {
       is_public: payload.isPublic,
       color: payload.color,
       booking_document: payload.bookingDocument,
+      couples: payload.couples,
       description: payload.description,
       sort_order: nextSortOrder,
     })

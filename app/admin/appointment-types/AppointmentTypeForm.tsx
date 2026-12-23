@@ -22,6 +22,7 @@ function toFormState(appointmentType: AppointmentType | null) {
       isPublic: true,
       color: DEFAULT_COLOR,
       bookingDocument: "",
+      couples: false,
       description: "",
     };
   }
@@ -36,6 +37,7 @@ function toFormState(appointmentType: AppointmentType | null) {
     isPublic: appointmentType.is_public,
     color: appointmentType.color,
     bookingDocument: appointmentType.booking_document ?? "",
+    couples: !!appointmentType.couples,
     description: appointmentType.description ?? "",
   };
 }
@@ -114,6 +116,7 @@ export default function AppointmentTypeForm({
       isPublic: form.isPublic,
       color: form.color,
       bookingDocument: form.bookingDocument || null,
+      couples: !!form.bookingDocument && form.couples,
       description: form.description.trim() || null,
     };
 
@@ -348,6 +351,25 @@ export default function AppointmentTypeForm({
           ))}
         </select>
       </div>
+
+      {form.bookingDocument && (
+        <div>
+          <label className="flex items-center gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              name="couples"
+              checked={form.couples}
+              onChange={handleChange}
+              className="h-4 w-4 border-border accent-accent"
+            />
+            Couples session
+          </label>
+          <p className="mt-1 text-xs text-muted">
+            The booking form asks for the partner&apos;s name and email, and each person gets their own copy to
+            sign. The release only counts once both are signed.
+          </p>
+        </div>
+      )}
 
       {error && <p className="text-xs text-red-700">{error}</p>}
 

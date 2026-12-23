@@ -5,6 +5,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/seo";
 import { coveringInvoice, INVOICE_COVERAGE_SELECT, paymentStatus } from "@/lib/adminBooking";
 import { snapshotSchema, summarizeAnswers, type DocumentAnswers } from "@/lib/documents/schema";
+import { agreedByAll, progressLabel, releaseProgress, type AgreementGroup } from "@/lib/releaseProgress";
 import { EMPTY_PAYMENT_SETTINGS, paymentSetupOf } from "@/lib/paymentSettings";
 import { getPaymentSettings } from "@/lib/paymentSettingsStore";
 import BookingDetail from "./BookingDetail";
@@ -39,7 +40,7 @@ export default async function AdminBookingPage({
   const { data: row, error } = await supabase
     .from("bookings")
     .select(
-      `*, appointment_types(id, name, duration_minutes, price_cents, booking_document), ${INVOICE_COVERAGE_SELECT}`,
+      `*, appointment_types(id, name, duration_minutes, price_cents, booking_document, couples), ${INVOICE_COVERAGE_SELECT}`,
     )
     .eq("id", id)
     .maybeSingle();
@@ -117,6 +118,27 @@ export default async function AdminBookingPage({
     };
   });
   const typeHasDocument = Boolean(type?.booking_document);
+  const couples = typeHasDocument && Boolean(type?.couples);
+
+  // Signing progress across everyone, and — once two or more people have
+  // signed — what all of them agreed to.
+  const liveDocs = (docsRes.data ?? []).filter((d) => !d.voided_at);
+  const hasPartners = liveDocs.some((d) => d.signer_role === "partner");
+  const progress =
+    typeHasDocument && (couples || hasPartners)
+      ? releaseProgress(liveDocs, { couples })
+      : null;
+  const signedWithAnswers = liveDocs
+    .filter((d) => d.signed)
+    .map((d) => ({ d, schema: snapshotSchema(d), answers: (d.form_data as { answers?: DocumentAnswers } | null)?.answers }))
+    .filter((x) => x.schema && x.answers);
+  const agreement: AgreementGroup[] | null =
+    signedWithAnswers.length >= 2
+      ? agreedByAll(
+          signedWithAnswers[0].schema!,
+          signedWithAnswers.map((x) => ({ name: x.d.client_name as string, answers: x.answers! })),
+        )
+      : null;
 
   const [history, lastReminder] = await Promise.all([
     loadHistory({ bookingId: booking.id }),
@@ -182,6 +204,10 @@ export default async function AdminBookingPage({
               bookingActive={booking.status === "confirmed"}
               signBaseUrl={SITE_URL}
               hasEmail={Boolean(booking.client_email)}
+              couples={couples}
+              progress={progress ? { label: progressLabel(progress), complete: progress.complete } : null}
+              agreement={agreement}
+              partnerPrefill={{ name: booking.partner_name ?? "", email: booking.partner_email ?? "" }}
             />
           ) : null
         }

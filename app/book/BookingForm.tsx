@@ -10,6 +10,7 @@ type Props = {
   date: string;
   startTime: string;
   requiresPayment: boolean;
+  couples: boolean;
   onBack: () => void;
 };
 
@@ -17,13 +18,15 @@ function redirectTo(url: string) {
   window.location.href = url;
 }
 
-export default function BookingForm({ appointmentTypeId, date, startTime, requiresPayment, onBack }: Props) {
+export default function BookingForm({ appointmentTypeId, date, startTime, requiresPayment, couples, onBack }: Props) {
   const [form, setForm] = useState({
     clientName: "",
     clientEmail: "",
     clientPhone: "",
     notes: "",
     discountCode: "",
+    partnerName: "",
+    partnerEmail: "",
     honeypot: "",
   });
   const [status, setStatus] = useState<"idle" | "loading">("idle");
@@ -41,7 +44,14 @@ export default function BookingForm({ appointmentTypeId, date, startTime, requir
       const response = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ appointmentTypeId, date, startTime, ...form, turnstileToken }),
+        body: JSON.stringify({
+          appointmentTypeId,
+          date,
+          startTime,
+          ...form,
+          ...(couples ? {} : { partnerName: "", partnerEmail: "" }),
+          turnstileToken,
+        }),
       });
       const data: { checkoutUrl?: string | null; bookingToken?: string; error?: string } = await response.json();
 
@@ -96,6 +106,41 @@ export default function BookingForm({ appointmentTypeId, date, startTime, requir
           className="w-full border-b border-border bg-transparent pb-2 text-foreground focus:border-accent focus:outline-none"
         />
       </div>
+      {couples && (
+        <fieldset className="space-y-6 border border-border p-4">
+          <legend className="px-2 text-xs uppercase tracking-[0.3em] text-muted">Your partner</legend>
+          <p className="text-sm text-muted">
+            You&apos;ll each get your own model release to sign by email. Both need to be signed before your session.
+          </p>
+          <div>
+            <label htmlFor="partner-name" className="mb-2 block text-xs uppercase tracking-[0.3em] text-muted">
+              Partner&apos;s name
+            </label>
+            <input
+              id="partner-name"
+              required
+              autoComplete="off"
+              value={form.partnerName}
+              onChange={(e) => setForm((p) => ({ ...p, partnerName: e.target.value }))}
+              className="w-full border-b border-border bg-transparent pb-2 text-foreground focus:border-accent focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="partner-email" className="mb-2 block text-xs uppercase tracking-[0.3em] text-muted">
+              Partner&apos;s email
+            </label>
+            <input
+              id="partner-email"
+              required
+              type="email"
+              autoComplete="off"
+              value={form.partnerEmail}
+              onChange={(e) => setForm((p) => ({ ...p, partnerEmail: e.target.value }))}
+              className="w-full border-b border-border bg-transparent pb-2 text-foreground focus:border-accent focus:outline-none"
+            />
+          </div>
+        </fieldset>
+      )}
       <div>
         <label className="mb-2 block text-xs uppercase tracking-[0.3em] text-muted">Notes (optional)</label>
         <textarea

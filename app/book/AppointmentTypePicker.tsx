@@ -13,6 +13,7 @@ export type AppointmentType = {
   requires_payment: boolean;
   color: string;
   description?: string | null;
+  couples?: boolean;
 };
 
 type Status = "loading" | "ready" | "error";

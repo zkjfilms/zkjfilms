@@ -738,9 +738,32 @@ export async function sendDocumentSigningEmail(params: {
   sessionWhen: string | null; // null: sent before anything was booked
   role: "primary" | "partner";
   primaryName?: string | null;
+  // A reminder before the session (couples: each copy is reminded on its own).
+  reminder?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const partner = params.role === "partner";
   const inquiry = !params.sessionWhen && !partner;
+  if (params.reminder && params.sessionWhen) {
+    return sendClientEmail({
+      kind: "document_signing_reminder",
+      to: params.to,
+      subject: "Reminder: please sign your model release before your session",
+      content: {
+        preheader: `Your ${params.title.toLowerCase()} still needs your signature.`,
+        eyebrow: params.title,
+        heading: "Your release still needs signing",
+        greeting: `Hi ${firstName(params.signerName)},`,
+        intro: [
+          `Your session${partner && params.primaryName ? ` with ${params.primaryName}` : ""} is coming up on ${params.sessionWhen}. Your ${params.title.toLowerCase()} hasn't been signed yet.`,
+          partner
+            ? "Each person signs their own copy, and both need to be signed before the session. It only takes a minute."
+            : "It only takes a minute.",
+        ],
+        button: { label: "Review & sign", url: params.url },
+        outro: ["If you have any questions, simply reply to this email."],
+      },
+    });
+  }
   const subject = partner
     ? `Please sign your model release for ${params.primaryName || "your partner"}'s session`
     : inquiry

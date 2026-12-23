@@ -12,6 +12,7 @@ import { computeDiscountedAmountCents, isDiscountCodeApplicable, type DiscountCo
 import { businessLocalToUtcIso, addMinutesToTime, EMAIL_REGEX } from "@/lib/scheduling";
 import { withEmailRefs } from "@/lib/emailLog";
 import { logActivity } from "@/lib/activityLog";
+import { capitalizeName } from "@/lib/names";
 
 type Payload = {
   appointmentTypeId: string;
@@ -24,6 +25,8 @@ type Payload = {
   honeypot: string;
   turnstileToken: string;
   discountCode: string;
+  partnerName: string;
+  partnerEmail: string;
 };
 
 function parsePayload(body: unknown): Payload | null {
@@ -43,7 +46,9 @@ function parsePayload(body: unknown): Payload | null {
     typeof b.notes !== "string" ||
     typeof b.honeypot !== "string" ||
     (typeof b.turnstileToken !== "string" && b.turnstileToken !== undefined) ||
-    (typeof b.discountCode !== "string" && b.discountCode !== undefined)
+    (typeof b.discountCode !== "string" && b.discountCode !== undefined) ||
+    (typeof b.partnerName !== "string" && b.partnerName !== undefined) ||
+    (typeof b.partnerEmail !== "string" && b.partnerEmail !== undefined)
   ) {
     return null;
   }
@@ -58,6 +63,8 @@ function parsePayload(body: unknown): Payload | null {
     honeypot: b.honeypot,
     turnstileToken: b.turnstileToken === undefined ? "" : (b.turnstileToken as string),
     discountCode: typeof b.discountCode === "string" ? b.discountCode.trim().toUpperCase() : "",
+    partnerName: typeof b.partnerName === "string" ? b.partnerName.trim().slice(0, 200) : "",
+    partnerEmail: typeof b.partnerEmail === "string" ? b.partnerEmail.trim() : "",
   };
 }
 
@@ -94,13 +101,31 @@ export async function POST(request: Request) {
   const supabase = getSupabaseClient();
   const { data: type, error: typeError } = await supabase
     .from("appointment_types")
-    .select("id, name, duration_minutes, buffer_before_minutes, buffer_after_minutes, price_cents, requires_payment, color")
+    .select("id, name, duration_minutes, buffer_before_minutes, buffer_after_minutes, price_cents, requires_payment, color, couples, booking_document")
     .eq("id", payload.appointmentTypeId)
     .eq("active", true)
     .maybeSingle();
 
   if (typeError || !type) {
     return Response.json({ error: "That appointment type is no longer available." }, { status: 404 });
+  }
+
+  // Couples sessions: each person signs their own release, so the partner's
+  // name and email are required up front.
+  const isCouples = !!type.couples && !!type.booking_document;
+  if (isCouples) {
+    if (!payload.partnerName) {
+      return Response.json({ error: "Please enter your partner's name." }, { status: 400 });
+    }
+    if (!EMAIL_REGEX.test(payload.partnerEmail)) {
+      return Response.json({ error: "Please enter a valid email address for your partner." }, { status: 400 });
+    }
+    if (payload.partnerEmail.toLowerCase() === payload.clientEmail.toLowerCase()) {
+      return Response.json(
+        { error: "Your partner needs their own email address so they can sign their own release." },
+        { status: 400 },
+      );
+    }
   }
 
   // Discount codes only mean anything for a paid appointment type — a
@@ -179,6 +204,8 @@ export async function POST(request: Request) {
       pending_expires_at: skipsStripe ? null : new Date(Date.now() + 30 * 60 * 1000).toISOString(),
       discount_code: appliedDiscount?.code ?? null,
       discount_cents: appliedDiscount ? type.price_cents - finalAmountCents : null,
+      partner_name: isCouples ? capitalizeName(payload.partnerName) : null,
+      partner_email: isCouples ? payload.partnerEmail : null,
     })
     .select()
     .single();

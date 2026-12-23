@@ -116,6 +116,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     update.end_time = businessLocalToUtcIso(body.time.date, body.time.endTime);
     // New time, new reminder: the cron only sends while this is null.
     update.reminder_sent_at = null;
+    update.release_alert_sent_at = null;
   }
   if (body.payment === null) {
     update.amount_paid_cents = null;
@@ -148,6 +149,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     console.error("admin booking update failed:", updateError);
     return Response.json({ error: "Something went wrong." }, { status: 500 });
+  }
+
+  // New time: partner copies get a fresh signing reminder too.
+  if (body.time) {
+    const { error: resetError } = await supabase
+      .from("contracts")
+      .update({ reminder_sent_at: null })
+      .eq("booking_id", id)
+      .eq("signed", false);
+    if (resetError) console.error("admin booking update: partner reminder reset failed:", resetError);
   }
 
   // Hard rule: a booking whose type has no (or a different) document must not

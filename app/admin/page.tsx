@@ -7,13 +7,14 @@ import { businessDayUtcBounds, utcIsoToBusinessDate, BUSINESS_TIME_ZONE } from "
 import { oneRel } from "@/lib/relations";
 import { invoiceBalanceCents, overdueDirectInvoices } from "@/lib/directInvoices";
 import { loadAttention } from "@/lib/admin/attention";
+import { progressLabel, releaseProgress, type ReleaseProgress } from "@/lib/releaseProgress";
 import ActionButton from "./ActionButton";
 
 export function generateMetadata(): Metadata {
   return { title: "Admin — Today" };
 }
 
-type TypeRel = { name: string; booking_document: string | null };
+type TypeRel = { name: string; booking_document: string | null; couples?: boolean | null };
 type SessionRow = {
   id: string;
   client_name: string;
@@ -34,7 +35,8 @@ function windowBounds() {
   const { startUtc } = businessDayUtcBounds(today);
   const in7 = new Date(now.getTime() + 7 * 86400000).toISOString();
   const in14 = new Date(now.getTime() + 14 * 86400000).toISOString();
-  return { nowIso: now.toISOString(), today, startOfTodayUtc: startUtc, in7, in14 };
+  const in24h = new Date(now.getTime() + 86400000).toISOString();
+  return { nowIso: now.toISOString(), today, startOfTodayUtc: startUtc, in7, in14, in24h };
 }
 
 function timeOnly(iso: string): string {
@@ -63,12 +65,12 @@ const QUICK =
 export default async function AdminTodayPage() {
   if (!(await requireAdmin())) return null;
   const supabase = getSupabaseClient();
-  const { nowIso, today, startOfTodayUtc, in7, in14 } = windowBounds();
+  const { nowIso, today, startOfTodayUtc, in7, in14, in24h } = windowBounds();
 
   const [sessionsRes, leadsRes, invoicesRes, galleriesRes] = await Promise.all([
     supabase
       .from("bookings")
-      .select("id, client_name, start_time, end_time, series_id, appointment_types(name, booking_document)")
+      .select("id, client_name, start_time, end_time, series_id, appointment_types(name, booking_document, couples)")
       .eq("status", "confirmed")
       .gte("start_time", startOfTodayUtc)
       .lt("start_time", in14)
@@ -105,28 +107,36 @@ export default async function AdminTodayPage() {
 
   // Unsigned releases for sessions in the next 14 days.
   const needsDoc = sessions.filter((s) => rel(s)?.booking_document);
-  let unsigned: SessionRow[] = [];
+  const unsigned: SessionRow[] = [];
+  const progressById = new Map<string, ReleaseProgress>();
   if (needsDoc.length > 0) {
     const ids = needsDoc.map((s) => s.id);
     const seriesIds = [...new Set(needsDoc.map((s) => s.series_id).filter((x): x is string => !!x))];
     const filter = [`booking_id.in.(${ids.join(",")})`, ...(seriesIds.length ? [`series_id.in.(${seriesIds.join(",")})`] : [])].join(",");
     const { data: docs, error } = await supabase
       .from("contracts")
-      .select("booking_id, series_id, signed")
-      .eq("signer_role", "primary")
+      .select("booking_id, series_id, signed, signer_role, voided_at")
       .is("voided_at", null)
       .or(filter);
     if (error) console.error("Today page: releases failed:", error);
     else {
-      unsigned = needsDoc.filter((s) => {
+      // Every signer counts: the client, any partner, and on a couples type
+      // a partner who hasn't been added yet.
+      for (const s of needsDoc) {
         const mine = (docs ?? []).filter(
           (d) => d.booking_id === s.id || (s.series_id !== null && d.series_id === s.series_id),
         );
-        return mine.length === 0 || !mine.some((d) => d.signed);
-      });
+        const p = releaseProgress(mine, { couples: !!rel(s)?.couples });
+        if (!p.complete) {
+          unsigned.push(s);
+          progressById.set(s.id, p);
+        }
+      }
     }
   }
   const unsignedIds = new Set(unsigned.map((s) => s.id));
+  // Sessions within 24 hours whose releases still aren't all signed.
+  const urgentUnsigned = unsigned.filter((s) => s.start_time < in24h);
 
   const invoices = invoicesRes.data ?? [];
   const overdue = invoices.filter((i) => i.due_date && i.due_date < today);
@@ -182,7 +192,11 @@ export default async function AdminTodayPage() {
                           <span className="flex-1 text-sm text-foreground">{s.client_name}</span>
                           <span className="text-xs text-muted">{rel(s)?.name ?? "Session"}</span>
                           {unsignedIds.has(s.id) && (
-                            <span className="text-[11px] uppercase tracking-[0.15em] text-red-700">Release unsigned</span>
+                            <span className="text-[11px] uppercase tracking-[0.15em] text-red-700">
+                              {(progressById.get(s.id)?.required ?? 1) > 1
+                                ? `Releases ${progressLabel(progressById.get(s.id)!)}`
+                                : "Release unsigned"}
+                            </span>
                           )}
                         </Link>
                       </li>
@@ -203,6 +217,22 @@ export default async function AdminTodayPage() {
               <ul className="mt-2 space-y-1 text-xs text-red-700">
                 {attention.jobIssues.map((m) => (
                   <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {urgentUnsigned.length > 0 && (
+            <div className={`${CARD} border-red-700`}>
+              <p className="text-sm text-red-700">Sessions within 24 hours with unsigned releases</p>
+              <ul className="mt-2 space-y-1 text-xs">
+                {urgentUnsigned.map((s) => (
+                  <li key={s.id}>
+                    <Link href={`/admin/bookings/${s.id}`} className="text-red-700 hover:underline">
+                      {s.client_name} · {formatBusinessDateTime(s.start_time)}
+                      {progressById.get(s.id) ? ` · ${progressLabel(progressById.get(s.id)!)}` : ""}
+                    </Link>
+                  </li>
                 ))}
               </ul>
             </div>
@@ -283,6 +313,7 @@ export default async function AdminTodayPage() {
                   <li key={s.id}>
                     <Link href={`/admin/bookings/${s.id}`} className="hover:text-foreground hover:underline">
                       {s.client_name} · {formatBusinessDateTime(s.start_time)}
+                      {(progressById.get(s.id)?.required ?? 1) > 1 ? ` · ${progressLabel(progressById.get(s.id)!)}` : ""}
                     </Link>
                   </li>
                 ))}

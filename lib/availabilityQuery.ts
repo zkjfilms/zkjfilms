@@ -56,6 +56,8 @@ export type AppointmentTypeRow = {
   requires_payment: boolean;
   color: string;
   description?: string | null;
+  /** Couples session with a booking document: the form asks for the partner. */
+  couples?: boolean;
 };
 
 // Active types for client-facing lists (/book, homepage prices, FAQ):
@@ -69,11 +71,13 @@ export async function fetchActiveAppointmentTypes(
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("appointment_types")
-    .select("id, name, duration_minutes, buffer_before_minutes, buffer_after_minutes, price_cents, requires_payment, color, is_public, description")
+    .select("id, name, duration_minutes, buffer_before_minutes, buffer_after_minutes, price_cents, requires_payment, color, is_public, description, couples, booking_document")
     .eq("active", true)
     .order("sort_order", { ascending: true });
   if (error) throw error;
-  return (data ?? []).filter((type) => type.is_public || type.id === options.includePrivateId);
+  return (data ?? [])
+    .filter((type) => type.is_public || type.id === options.includePrivateId)
+    .map(({ couples, booking_document, ...type }) => ({ ...type, couples: !!couples && !!booking_document }));
 }
 
 export async function fetchOpenSlotsForDate(params: {

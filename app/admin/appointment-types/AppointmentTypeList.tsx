@@ -18,6 +18,7 @@ export type AppointmentType = {
   is_public: boolean;
   color: string;
   booking_document: string | null;
+  couples?: boolean | null;
   description: string | null;
   active: boolean;
   sort_order: number;
@@ -176,6 +177,11 @@ export default function AppointmentTypeList({
                       {appointmentType.booking_document === "model_release" && (
                         <span className="ml-2 text-xs uppercase tracking-[0.15em] text-accent">
                           Model release
+                        </span>
+                      )}
+                      {appointmentType.booking_document && appointmentType.couples && (
+                        <span className="ml-2 text-xs uppercase tracking-[0.15em] text-accent">
+                          Couples
                         </span>
                       )}
                     </p>

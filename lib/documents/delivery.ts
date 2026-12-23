@@ -43,13 +43,16 @@ type BookingForDoc = {
   start_time: string;
   end_time: string;
   series_id: string | null;
-  appointment_types: { name: string; booking_document: string | null } | { name: string; booking_document: string | null }[] | null;
+  partner_name: string | null;
+  partner_email: string | null;
+  appointment_types: TypeForDoc | TypeForDoc[] | null;
 };
+type TypeForDoc = { name: string; booking_document: string | null; couples?: boolean | null };
 
 async function loadBooking(bookingId: string): Promise<BookingForDoc | null> {
   const { data, error } = await getSupabaseClient()
     .from("bookings")
-    .select("id, client_name, client_email, start_time, end_time, series_id, appointment_types(name, booking_document)")
+    .select("id, client_name, client_email, start_time, end_time, series_id, partner_name, partner_email, appointment_types(name, booking_document, couples)")
     .eq("id", bookingId)
     .maybeSingle();
   if (error || !data) {
@@ -59,7 +62,7 @@ async function loadBooking(bookingId: string): Promise<BookingForDoc | null> {
   return data as unknown as BookingForDoc;
 }
 
-function typeOf(booking: BookingForDoc): { name: string; booking_document: string | null } | null {
+function typeOf(booking: BookingForDoc): TypeForDoc | null {
   return oneRel(booking.appointment_types);
 }
 
@@ -315,7 +318,10 @@ export async function createDocumentForBooking(params: {
   return result;
 }
 
-export async function sendDocumentEmail(contractId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendDocumentEmail(
+  contractId: string,
+  opts: { reminder?: boolean } = {},
+): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const supabase = getSupabaseClient();
     const { data: row, error } = await supabase
@@ -380,8 +386,11 @@ export async function sendDocumentEmail(contractId: string): Promise<{ ok: true 
       sessionWhen: row.booking_id ? sessionWhen || "your upcoming session" : null,
       role,
       primaryName,
+      reminder: opts.reminder,
     }));
     if (!result.ok) return result;
+    // A reminder keeps the original "Sent" time on the document.
+    if (opts.reminder) return { ok: true };
 
     const { error: updateError } = await supabase
       .from("contracts")
@@ -394,17 +403,59 @@ export async function sendDocumentEmail(contractId: string): Promise<{ ok: true 
   }
 }
 
-export async function deliverBookingDocument(bookingId: string, opts: { send: boolean }): Promise<void> {
+export async function deliverBookingDocument(
+  bookingId: string,
+  opts: { send: boolean; sendPartner?: boolean },
+): Promise<void> {
   try {
     const row = await ensureBookingDocument(bookingId);
-    if (!row || !opts.send) return;
-    if (row.signed || row.voided_at || !row.client_email) return;
-    const { data } = await getSupabaseClient().from("contracts").select("email_sent").eq("id", row.id).maybeSingle();
-    if (data?.email_sent) return;
-    const result = await sendDocumentEmail(row.id);
-    if (!result.ok) console.error(`document delivery: signing email failed for ${row.id}:`, result.error);
+    if (row && opts.send && !row.signed && !row.voided_at && row.client_email) {
+      const { data } = await getSupabaseClient().from("contracts").select("email_sent").eq("id", row.id).maybeSingle();
+      if (!data?.email_sent) {
+        const result = await sendDocumentEmail(row.id);
+        if (!result.ok) console.error(`document delivery: signing email failed for ${row.id}:`, result.error);
+      }
+    }
+    if (row) await deliverPartnerDocument(bookingId, { send: opts.sendPartner ?? opts.send });
   } catch (err) {
     console.error("document delivery failed (booking still confirmed):", err);
+  }
+}
+
+/** Couples bookings: the partner named at booking gets their own copy of the
+ *  same document. Idempotent: skipped when an active partner copy already
+ *  exists (webhook retries, or the owner added the partner by hand). */
+async function deliverPartnerDocument(bookingId: string, opts: { send: boolean }): Promise<void> {
+  const booking = await loadBooking(bookingId);
+  if (!booking || !typeOf(booking)?.couples || !booking.partner_name?.trim()) return;
+  const filter = booking.series_id
+    ? `booking_id.eq.${booking.id},series_id.eq.${booking.series_id}`
+    : `booking_id.eq.${booking.id}`;
+  const { data: existing, error } = await getSupabaseClient()
+    .from("contracts")
+    .select("id")
+    .eq("signer_role", "partner")
+    .is("voided_at", null)
+    .or(filter)
+    .limit(1);
+  if (error) {
+    console.error("document delivery: partner lookup failed:", error);
+    return;
+  }
+  if ((existing ?? []).length > 0) return;
+  const created = await createDocumentForBooking({
+    bookingId,
+    role: "partner",
+    signerName: booking.partner_name,
+    signerEmail: booking.partner_email?.trim() || null,
+  });
+  if (!created.ok) {
+    console.error("document delivery: partner create failed:", created.error);
+    return;
+  }
+  if (opts.send && created.row.client_email) {
+    const sent = await sendDocumentEmail(created.row.id);
+    if (!sent.ok) console.error(`document delivery: partner signing email failed for ${created.row.id}:`, sent.error);
   }
 }
 

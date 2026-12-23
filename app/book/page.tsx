@@ -43,6 +43,7 @@ export default async function BookPage() {
       requires_payment: t.requires_payment,
       color: t.color,
       description: t.description ?? null,
+      couples: !!t.couples,
     }));
   } catch (err) {
     console.error("Server-side appointment types failed:", err);

@@ -42,6 +42,9 @@ describe("parseAdminBookingPayload", () => {
       repeat: null,
       sendEmail: false,
       sendDocument: true,
+      sendDocumentRequested: true,
+      partnerName: null,
+      partnerEmail: null,
       force: false,
     });
   });

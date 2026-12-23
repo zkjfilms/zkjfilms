@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   const supabase = getSupabaseClient();
   const { data: type, error: typeError } = await supabase
     .from("appointment_types")
-    .select("id, name, duration_minutes")
+    .select("id, name, duration_minutes, couples, booking_document")
     .eq("id", payload.appointmentTypeId)
     .maybeSingle();
   if (typeError || !type) {
@@ -115,6 +115,9 @@ export async function POST(request: Request) {
     notes: payload.notes,
     internal_notes: payload.internalNotes,
     series_id: seriesId,
+    ...(type.couples && type.booking_document
+      ? { partner_name: payload.partnerName, partner_email: payload.partnerEmail }
+      : {}),
     ...(payload.payment.kind === "paid"
       ? { amount_paid_cents: payload.payment.amountCents, payment_method: payload.payment.method }
       : {}),
@@ -183,7 +186,9 @@ export async function POST(request: Request) {
   // The first booking carries the document for the whole series.
   let document = { created: false, emailed: false, signed: false };
   try {
-    await deliverBookingDocument(created[0].id, { send: payload.sendDocument });
+    // The partner's copy is emailed whenever the owner left "Send model
+    // release" on, even if the client has no email.
+    await deliverBookingDocument(created[0].id, { send: payload.sendDocument, sendPartner: payload.sendDocumentRequested });
     const { data: docs } = await supabase
       .from("contracts")
       .select("email_sent, signed")

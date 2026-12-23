@@ -11,7 +11,7 @@ export function generateMetadata(): Metadata {
   return { title: "Admin — Clients" };
 }
 
-type TypeRel = { name: string; booking_document: string | null };
+type TypeRel = { name: string; booking_document: string | null; couples?: boolean | null };
 
 type BookingRow = {
   id: string;
@@ -47,7 +47,7 @@ export default async function AdminClientsPage() {
   const supabase = getSupabaseClient();
   const { data: bookings, error } = await supabase
     .from("bookings")
-    .select("id, client_name, client_email, client_phone, start_time, end_time, amount_paid_cents, series_id, appointment_types(name, booking_document)")
+    .select("id, client_name, client_email, client_phone, start_time, end_time, amount_paid_cents, series_id, appointment_types(name, booking_document, couples)")
     .eq("status", "confirmed")
     .order("start_time", { ascending: false });
 
@@ -86,7 +86,11 @@ export default async function AdminClientsPage() {
         ? docs.filter((d) => d.booking_id === row.id || (row.series_id !== null && d.series_id === row.series_id))
         : [];
       const documentUnsigned =
-        needsDocument && !docsFailed && (!mine.some((d) => d.signer_role === "primary") || hasUnsignedDocument(mine));
+        needsDocument &&
+        !docsFailed &&
+        (!mine.some((d) => d.signer_role === "primary") ||
+          hasUnsignedDocument(mine) ||
+          (!!typeRel(row)?.couples && !mine.some((d) => d.signer_role === "partner")));
       return { ...row, typeName: typeName(row), needsDocument, documentUnsigned };
     }),
     now,

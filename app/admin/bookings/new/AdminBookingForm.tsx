@@ -24,6 +24,7 @@ type TypeOption = {
   price_cents: number | null;
   active: boolean;
   booking_document: string | null;
+  couples?: boolean | null;
 };
 
 type Initial = {
@@ -105,6 +106,8 @@ export default function AdminBookingForm({
   const [internalNotes, setInternalNotes] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
   const [sendDocument, setSendDocument] = useState(true);
+  const [partnerName, setPartnerName] = useState("");
+  const [partnerEmail, setPartnerEmail] = useState("");
 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -148,7 +151,11 @@ export default function AdminBookingForm({
   }
 
   const hasEmail = email.trim().length > 0;
-  const typeHasDocument = !!types.find((x) => x.id === typeId)?.booking_document;
+  const selectedType = types.find((x) => x.id === typeId);
+  const typeHasDocument = !!selectedType?.booking_document;
+  const typeIsCouples = typeHasDocument && !!selectedType?.couples;
+  const hasPartnerEmail = typeIsCouples && partnerName.trim().length > 0 && partnerEmail.trim().length > 0;
+  const canSendDocument = hasEmail || hasPartnerEmail;
 
   const repeat: RepeatInput | null = repeatOn ? { every, count } : null;
   const previewDates =
@@ -187,7 +194,12 @@ export default function AdminBookingForm({
       payment: paymentInput,
       repeat,
       sendEmail: sendEmail && hasEmail,
-      sendDocument: sendDocument && hasEmail,
+      // The server only emails the client's copy when they have an email;
+      // the partner's copy goes out on its own.
+      sendDocument: sendDocument && canSendDocument,
+      sendDocumentRequested: sendDocument && canSendDocument,
+      partnerName: typeIsCouples ? partnerName.trim() || null : null,
+      partnerEmail: typeIsCouples ? partnerEmail.trim() || null : null,
       force,
     };
 
@@ -237,6 +249,8 @@ export default function AdminBookingForm({
     setName(r.name);
     setEmail(r.email);
     setPhone(r.phone);
+    setPartnerName("");
+    setPartnerEmail("");
     setTypeId("");
     setDate("");
     setStart("");
@@ -571,22 +585,58 @@ export default function AdminBookingForm({
         )}
       </div>
 
+      {typeIsCouples && (
+        <fieldset className="space-y-3 border border-border p-4">
+          <legend className="px-2 text-xs uppercase tracking-[0.15em] text-muted">Partner (couples session)</legend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="partner-name" className={LABEL}>
+                Partner&apos;s name
+              </label>
+              <input
+                id="partner-name"
+                value={partnerName}
+                onChange={(e) => setPartnerName(e.target.value)}
+                onBlur={() => setPartnerName((n) => capitalizeName(n))}
+                className={FIELD}
+              />
+            </div>
+            <div>
+              <label htmlFor="partner-email" className={LABEL}>
+                Partner&apos;s email (optional)
+              </label>
+              <input
+                id="partner-email"
+                type="email"
+                value={partnerEmail}
+                onChange={(e) => setPartnerEmail(e.target.value)}
+                className={FIELD}
+              />
+            </div>
+          </div>
+          <p className="text-xs text-muted">
+            The partner gets their own copy of the release. The release only counts once both are signed. You can
+            also add the partner later from the booking page.
+          </p>
+        </fieldset>
+      )}
+
       {typeHasDocument && (
         <div>
           <label
-            className={`flex items-center gap-2 text-sm ${hasEmail ? "text-foreground" : "text-muted"}`}
+            className={`flex items-center gap-2 text-sm ${canSendDocument ? "text-foreground" : "text-muted"}`}
           >
             <input
               type="checkbox"
-              checked={sendDocument && hasEmail}
-              disabled={!hasEmail}
+              checked={sendDocument && canSendDocument}
+              disabled={!canSendDocument}
               onChange={(e) => setSendDocument(e.target.checked)}
             />
-            Send model release
+            {typeIsCouples ? "Send model releases" : "Send model release"}
           </label>
           {!hasEmail && (
             <p className="mt-1 text-xs text-muted">
-              No email — copy the signing link from the booking page
+              No client email — copy their signing link from the booking page
             </p>
           )}
         </div>

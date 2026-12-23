@@ -68,6 +68,8 @@ export const EMAIL_KIND_LABELS: Record<string, string> = {
   admin_bookings_confirmed: "Booking confirmation",
   booking_canceled: "Cancellation confirmation",
   document_signing: "Document signing link",
+  document_signing_reminder: "Document signing reminder",
+  release_alert_owner: "Unsigned releases alert (your copy)",
   document_signed: "Signed document copy",
   document_signed_owner: "Signed document (your copy)",
   invoice_receipt: "Payment receipt",

@@ -29,6 +29,11 @@ export type AdminBookingPayload = {
   sendEmail: boolean;
   // Email the signing link for the type's document (model release).
   sendDocument: boolean;
+  // The owner left "Send model release" on (even with no client email).
+  sendDocumentRequested: boolean;
+  // Couples types: the partner gets their own copy (email optional).
+  partnerName: string | null;
+  partnerEmail: string | null;
   force: boolean;
 };
 export type AdminBookingUpdate = {
@@ -137,6 +142,9 @@ export function parseAdminBookingPayload(
     return { error: "Add the client's email to send an invoice." };
   const repeat = parseRepeat(body.repeat);
   if (repeat !== null && isErr(repeat)) return repeat;
+  const partnerName = optStr(body.partnerName) ? capitalizeName(optStr(body.partnerName) ?? "") : null;
+  const partnerEmail = partnerName ? optStr(body.partnerEmail) : null;
+  if (partnerEmail !== null && !EMAIL_REGEX.test(partnerEmail)) return { error: "Invalid partner email." };
   return {
     appointmentTypeId,
     ...time,
@@ -150,6 +158,9 @@ export function parseAdminBookingPayload(
     // Nothing to send to without an email.
     sendEmail: body.sendEmail === true && clientEmail !== null,
     sendDocument: body.sendDocument !== false && clientEmail !== null,
+    sendDocumentRequested: body.sendDocument !== false,
+    partnerName,
+    partnerEmail,
     force: body.force === true,
   };
 }
